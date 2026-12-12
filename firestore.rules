@@ -1,0 +1,511 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameId(username) {
+      return username is string
+        && username.size() >= 3
+        && username.size() <= 60
+        && username.matches('^[a-z0-9._\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAuthenticatedUser() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function authInitialized() {
+      return exists(/databases/$(database)/documents/appMeta/auth);
+    }
+
+    function isFirstRunAdminCandidate() {
+      return isAuthenticatedUser()
+        && !authInitialized()
+        && authEmailLower().matches('^yasser\\.amer\\.v[0-9]+@sda-auth\\.local$');
+    }
+
+    function isAdmin() {
+      return isAuthenticatedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        isFirstRunAdminCandidate()
+      );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticatedUser() && request.auth.uid == userId;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isAdmin() || (
+        userDocExists()
+        && userDoc().active == true
+        && userDoc().role in ['super_admin', 'sda_manager', 'sales_manager']
+      );
+    }
+
+    function isSdaManager() {
+      return isActiveStaff() && userDocExists() && userDoc().role == 'sda_manager';
+    }
+
+    function userProvince() {
+      return userDocExists() ? userDoc().province : 'none';
+    }
+
+    function isValidProvince(p) {
+      return p in ['تكريت', 'الأنبار', 'ديالى'];
+    }
+
+    function isValidStoreType(t) {
+      return t in ['جملة', 'مفرد', 'مول'];
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 500));
+    }
+
+    function isValidBoundedMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserDoc(data) {
+      return data.keys().hasAll([
+          'uid', 'staffId', 'name', 'username', 'email', 'role', 'province',
+          'phone', 'teamOrRoute', 'authVersion', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'staffId', 'name', 'username', 'email', 'role', 'province',
+          'phone', 'teamOrRoute', 'authVersion', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidId(data.staffId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidUsernameId(data.username)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['super_admin', 'sda_manager', 'sales_manager']
+        && data.province in ['all', 'تكريت', 'الأنبار', 'ديالى']
+        && data.phone is string && data.phone.size() <= 40
+        && data.teamOrRoute is string && data.teamOrRoute.size() <= 160
+        && data.authVersion is number && data.authVersion >= 1
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthLookup(data) {
+      return data.keys().hasAll(['username', 'authEmail', 'version', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['username', 'authEmail', 'version', 'active', 'createdAt', 'updatedAt'])
+        && isValidUsernameId(data.username)
+        && data.authEmail is string && data.authEmail.size() >= 5 && data.authEmail.size() <= 200
+        && data.version is number && data.version >= 1
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'category', 'unitWeightKg', 'unitWeightInput',
+          'weightUnit', 'code', 'unitsPerCarton', 'isCustom', 'active',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'unitWeightKg', 'unitWeightInput',
+          'weightUnit', 'code', 'unitsPerCarton', 'isCustom', 'active',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && data.unitWeightKg is number && data.unitWeightKg >= 0 && data.unitWeightKg <= 10000
+        && data.unitWeightInput is number && data.unitWeightInput >= 0 && data.unitWeightInput <= 1000000
+        && data.weightUnit in ['kg', 'g']
+        && data.code is string && data.code.size() <= 80
+        && data.unitsPerCarton is number && data.unitsPerCarton >= 1 && data.unitsPerCarton <= 10000
+        && data.isCustom is bool
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisit(data) {
+      return data.keys().hasAll([
+          'id', 'customerName', 'ownerName', 'phone', 'storeType', 'province',
+          'managerId', 'managerName', 'authorUid', 'date', 'timestamp',
+          'items', 'unavailableItems', 'visitPhotos', 'availablePhotos',
+          'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'customerName', 'ownerName', 'phone', 'storeType', 'province',
+          'managerId', 'managerName', 'authorUid', 'date', 'timestamp',
+          'items', 'unavailableItems', 'visitPhotos', 'availablePhotos',
+          'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160
+        && data.ownerName is string && data.ownerName.size() <= 120
+        && data.phone is string && data.phone.size() <= 40
+        && isValidStoreType(data.storeType)
+        && isValidProvince(data.province)
+        && data.managerId is string && data.managerId.size() >= 1 && data.managerId.size() <= 128
+        && data.managerName is string && data.managerName.size() >= 1 && data.managerName.size() <= 120
+        && isValidId(data.authorUid)
+        && data.date is string && data.date.size() == 10
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && isValidBoundedMapList(data.items, 100)
+        && isValidBoundedMapList(data.unavailableItems, 100)
+        && isValidBoundedMapList(data.visitPhotos, 5)
+        && isValidBoundedMapList(data.availablePhotos, 5)
+        && isValidBoundedMapList(data.unavailablePhotos, 5)
+        && data.totalWeightKg is number && data.totalWeightKg >= 0
+        && data.totalItemsCount is number && data.totalItemsCount >= 0
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFieldReport(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'province', 'routeName', 'date', 'authorId', 'authorUid',
+          'authorName', 'reportedStoreCount', 'useAutoStoreCount', 'activities',
+          'threats', 'recommendations', 'stores', 'matrixRows', 'matrixCells',
+          'photos', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'province', 'routeName', 'date', 'authorId', 'authorUid',
+          'authorName', 'reportedStoreCount', 'useAutoStoreCount', 'activities',
+          'threats', 'recommendations', 'stores', 'matrixRows', 'matrixCells',
+          'photos', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidProvince(data.province)
+        && data.routeName is string && data.routeName.size() <= 160
+        && data.date is string && data.date.size() == 10
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.reportedStoreCount is number && data.reportedStoreCount >= 0 && data.reportedStoreCount <= 200
+        && data.useAutoStoreCount is bool
+        && isValidBoundedStringList(data.activities, 40)
+        && isValidBoundedStringList(data.threats, 40)
+        && isValidBoundedStringList(data.recommendations, 40)
+        && isValidBoundedMapList(data.stores, 30)
+        && isValidBoundedMapList(data.matrixRows, 50)
+        && data.matrixCells is map && data.matrixCells.keys().size() <= 500
+        && isValidBoundedMapList(data.photos, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeedMeta(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'createdAt', 'updatedAt'])
+        && data.seeded is bool
+        && isValidId(data.seededBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthMeta(data) {
+      return data.keys().hasAll(['initialized', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['initialized', 'createdAt', 'updatedAt'])
+        && data.initialized == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Collection Rules ----
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+
+    match /appMeta/{metaId} {
+      allow get: if metaId == 'auth' || (isAuthenticatedUser() && isValidId(metaId) && isActiveStaff());
+      allow list: if false;
+      allow create: if isAdmin() && (
+        (metaId == 'auth' && isValidAuthMeta(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time) ||
+        (metaId == 'seed' && isValidSeedMeta(incoming()) && incoming().seededBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time)
+      );
+      allow update: if isAdmin()
+        && metaId == 'seed'
+        && isValidSeedMeta(incoming())
+        && incoming().seededBy == existing().seededBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /authLookup/{username} {
+      allow get: if isValidUsernameId(username);
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidUsernameId(username)
+        && isValidAuthLookup(incoming())
+        && incoming().username == username
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidUsernameId(username)
+        && isValidAuthLookup(incoming())
+        && incoming().username == existing().username
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidUsernameId(username) && username != 'yasser.amer';
+    }
+
+    match /admins/{adminId} {
+      allow get: if isAuthenticatedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin() && existing().uid is string;
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isAuthenticatedUser()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin() || isSdaManager());
+      allow list: if isAuthenticatedUser()
+        && (isAdmin() || isSdaManager() || existing().uid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidUserDoc(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthenticatedUser()
+        && isValidId(userId)
+        && isValidUserDoc(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'teamOrRoute', 'updatedAt'])
+            && incoming().role == existing().role
+            && incoming().province == existing().province
+            && incoming().active == existing().active
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isAuthenticatedUser() && isValidId(categoryId) && isActiveStaff();
+      allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active == true;
+      allow create: if isAuthenticatedUser()
+        && isValidId(categoryId)
+        && isActiveStaff()
+        && isValidCategory(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /products/{productId} {
+      allow get: if isAuthenticatedUser() && isValidId(productId) && isActiveStaff();
+      allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active is bool;
+      allow create: if isAuthenticatedUser()
+        && isValidId(productId)
+        && isActiveStaff()
+        && isValidProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthenticatedUser()
+        && isValidId(productId)
+        && isActiveStaff()
+        && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'unitWeightKg', 'unitWeightInput',
+            'weightUnit', 'code', 'unitsPerCarton', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    match /visits/{visitId} {
+      allow get: if isAuthenticatedUser()
+        && isValidId(visitId)
+        && isActiveStaff()
+        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow list: if isAuthenticatedUser()
+        && isActiveStaff()
+        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow create: if isAuthenticatedUser()
+        && isValidId(visitId)
+        && isActiveStaff()
+        && isValidVisit(incoming())
+        && incoming().id == visitId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isSdaManager() || incoming().province == userProvince());
+      allow update: if isAuthenticatedUser()
+        && isValidId(visitId)
+        && isActiveStaff()
+        && isValidVisit(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isSdaManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'ownerName', 'phone', 'storeType', 'province',
+              'managerId', 'managerName', 'date', 'timestamp', 'items',
+              'unavailableItems', 'visitPhotos', 'availablePhotos',
+              'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes', 'updatedAt'
+            ])
+          ) ||
+          (
+            (existing().province == userProvince() || existing().authorUid == request.auth.uid)
+            && incoming().province == existing().province
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'ownerName', 'phone', 'storeType',
+              'managerId', 'managerName', 'date', 'timestamp', 'items',
+              'unavailableItems', 'visitPhotos', 'availablePhotos',
+              'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAuthenticatedUser()
+        && isValidId(visitId)
+        && isActiveStaff()
+        && (isAdmin() || existing().authorUid == request.auth.uid || existing().province == userProvince());
+    }
+
+    match /fieldReports/{reportId} {
+      allow get: if isAuthenticatedUser()
+        && isValidId(reportId)
+        && isActiveStaff()
+        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow list: if isAuthenticatedUser()
+        && isActiveStaff()
+        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow create: if isAuthenticatedUser()
+        && isValidId(reportId)
+        && isActiveStaff()
+        && isValidFieldReport(incoming())
+        && incoming().id == reportId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isSdaManager() || incoming().province == userProvince());
+      allow update: if isAuthenticatedUser()
+        && isValidId(reportId)
+        && isActiveStaff()
+        && isValidFieldReport(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isSdaManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'province', 'routeName', 'date', 'authorId', 'authorName',
+              'reportedStoreCount', 'useAutoStoreCount', 'activities', 'threats',
+              'recommendations', 'stores', 'matrixRows', 'matrixCells', 'photos', 'updatedAt'
+            ])
+          ) ||
+          (
+            (existing().province == userProvince() || existing().authorUid == request.auth.uid)
+            && incoming().province == existing().province
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'routeName', 'date', 'authorId', 'authorName',
+              'reportedStoreCount', 'useAutoStoreCount', 'activities', 'threats',
+              'recommendations', 'stores', 'matrixRows', 'matrixCells', 'photos', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAuthenticatedUser()
+        && isValidId(reportId)
+        && isActiveStaff()
+        && (isAdmin() || existing().authorUid == request.auth.uid || existing().province == userProvince());
+    }
+  }
+}

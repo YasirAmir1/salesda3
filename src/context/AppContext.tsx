@@ -1,0 +1,1650 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+  type User as FirebaseAuthUser,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isValidUsernameFormat,
+  OperationType,
+  secondaryAuth,
+  sha256Hex,
+  toAuthEmail,
+  toSafeFirestoreId,
+} from '../firebase';
+import {
+  DEFAULT_CATEGORIES,
+  FieldVisitReport,
+  FilterState,
+  Product,
+  Province,
+  User,
+  UserRole,
+  VisitRecord,
+} from '../types';
+import { scopeFieldReportsByUser } from '../utils/fieldVisitLogic';
+import { scopeUsersByUser, scopeVisitsByUser } from '../utils/visitLogic';
+import {
+  INITIAL_FIELD_REPORTS,
+  INITIAL_PRODUCTS,
+  INITIAL_USERS,
+  INITIAL_VISITS,
+} from '../data/mockData';
+
+export interface CreateUserInput extends Omit<User, 'id'> {
+  password?: string;
+}
+
+export interface UpdateUserInput extends User {
+  password?: string;
+}
+
+interface ActionResult {
+  ok: boolean;
+  error?: string;
+  code?: string;
+}
+
+interface AppContextType {
+  isLoadingAuth: boolean;
+  isAuthInitialized: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
+  refreshAuthStatus: () => Promise<void>;
+  isAuthenticated: boolean;
+  currentUser: User | null;
+  login: (username: string, password: string) => Promise<ActionResult>;
+  bootstrapAuth: (passwords: Record<string, string>) => Promise<ActionResult>;
+  logout: () => Promise<void>;
+
+  users: User[];
+  scopedUsers: User[];
+  addUser: (user: CreateUserInput) => Promise<ActionResult>;
+  updateUser: (user: UpdateUserInput) => Promise<ActionResult>;
+  deleteUser: (id: string) => Promise<ActionResult>;
+
+  categories: string[];
+  addCategory: (category: string) => Promise<void>;
+
+  products: Product[];
+  addProduct: (product: Omit<Product, 'id' | 'createdAt'>) => Promise<Product | null>;
+  updateProduct: (product: Product) => Promise<ActionResult>;
+  deleteProduct: (id: string) => Promise<ActionResult>;
+  importProducts: (productsList: Product[]) => Promise<ActionResult>;
+
+  visits: VisitRecord[];
+  scopedVisits: VisitRecord[];
+  addVisit: (visit: Omit<VisitRecord, 'id' | 'createdAt'>) => Promise<VisitRecord | null>;
+  updateVisit: (visit: VisitRecord) => Promise<ActionResult>;
+  deleteVisit: (id: string) => Promise<ActionResult>;
+  clearAllVisits: () => Promise<ActionResult>;
+
+  fieldReports: FieldVisitReport[];
+  scopedFieldReports: FieldVisitReport[];
+  saveFieldReport: (
+    report: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'>,
+    existingId?: string
+  ) => Promise<{ ok: boolean; report?: FieldVisitReport; error?: string }>;
+  deleteFieldReport: (id: string) => Promise<ActionResult>;
+
+  filters: FilterState;
+  setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
+  resetFilters: () => void;
+
+  resetToDefaultData: () => Promise<void>;
+}
+
+const defaultFilters: FilterState = {
+  province: 'all',
+  dateFilter: 'all',
+  managerId: '',
+  storeType: 'all',
+  category: '',
+  searchQuery: '',
+};
+
+const VALID_PROVINCES: Province[] = ['تكريت', 'الأنبار', 'ديالى'];
+const VALID_STORE_TYPES = ['جملة', 'مفرد', 'مول'] as const;
+
+function normalizeDateYYYYMMDD(raw?: string): string {
+  const s = (raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return new Date().toISOString().slice(0, 10);
+}
+
+function normalizeProvince(raw?: string): Province {
+  return VALID_PROVINCES.includes(raw as Province) ? (raw as Province) : 'تكريت';
+}
+
+function normalizeStoreType(raw?: string): 'جملة' | 'مفرد' | 'مول' {
+  return (VALID_STORE_TYPES as readonly string[]).includes(raw || '')
+    ? (raw as 'جملة' | 'مفرد' | 'مول')
+    : 'مفرد';
+}
+
+function sanitizeUsername(raw: string): string {
+  return (raw || '').trim().toLowerCase();
+}
+
+function timestampToIso(val: unknown): string {
+  if (typeof val === 'string' && val) return val;
+  if (val && typeof val === 'object' && 'toDate' in val && typeof (val as any).toDate === 'function') {
+    return ((val as any).toDate() as Date).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function buildVisitWritePayload(
+  id: string,
+  visit: Omit<VisitRecord, 'id' | 'createdAt'> & { authorUid: string },
+  isCreate: boolean
+) {
+  const base: Record<string, unknown> = {
+    id,
+    customerName: String(visit.customerName || 'محل').trim().slice(0, 160),
+    ownerName: String(visit.ownerName || '').trim().slice(0, 120),
+    phone: String(visit.phone || '').trim().slice(0, 40),
+    storeType: normalizeStoreType(visit.storeType),
+    province: normalizeProvince(visit.province),
+    managerId: String(visit.managerId || visit.authorUid).trim().slice(0, 128),
+    managerName: String(visit.managerName || 'مدير المبيعات').trim().slice(0, 120),
+    authorUid: visit.authorUid,
+    date: normalizeDateYYYYMMDD(visit.date),
+    timestamp: String(visit.timestamp || new Date().toISOString()).slice(0, 64),
+    items: (visit.items || []).slice(0, 100),
+    unavailableItems: (visit.unavailableItems || []).slice(0, 100),
+    visitPhotos: (visit.visitPhotos || []).slice(0, 5),
+    availablePhotos: (visit.availablePhotos || []).slice(0, 5),
+    unavailablePhotos: (visit.unavailablePhotos || []).slice(0, 5),
+    totalWeightKg: Math.max(0, Number(visit.totalWeightKg) || 0),
+    totalItemsCount: Math.max(0, Number(visit.totalItemsCount) || 0),
+    notes: String(visit.notes || '').trim().slice(0, 1000),
+    updatedAt: serverTimestamp(),
+  };
+  if (isCreate) {
+    base.createdAt = serverTimestamp();
+  }
+  return base;
+}
+
+function buildFieldReportWritePayload(
+  id: string,
+  report: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt'>,
+  authorUid: string,
+  isCreate: boolean
+) {
+  const base: Record<string, unknown> = {
+    id,
+    title: String(report.title || 'تقرير جولة ميدانية').trim().slice(0, 200),
+    province: normalizeProvince(report.province),
+    routeName: String(report.routeName || '').trim().slice(0, 160),
+    date: normalizeDateYYYYMMDD(report.date),
+    authorId: String(report.authorId || authorUid).trim().slice(0, 128),
+    authorUid,
+    authorName: String(report.authorName || 'مدير المبيعات').trim().slice(0, 120),
+    reportedStoreCount: Math.max(0, Math.min(200, Number(report.reportedStoreCount) || 0)),
+    useAutoStoreCount: Boolean(report.useAutoStoreCount),
+    activities: (report.activities || []).map((s) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 40),
+    threats: (report.threats || []).map((s) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 40),
+    recommendations: (report.recommendations || []).map((s) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 40),
+    stores: (report.stores || []).slice(0, 30),
+    matrixRows: (report.matrixRows || []).slice(0, 50),
+    matrixCells: report.matrixCells || {},
+    photos: (report.photos || []).slice(0, 10),
+    updatedAt: serverTimestamp(),
+  };
+  if (isCreate) {
+    base.createdAt = serverTimestamp();
+  }
+  return base;
+}
+
+function buildProductWritePayload(
+  id: string,
+  product: Omit<Product, 'id' | 'createdAt'> & { active?: boolean },
+  createdBy: string,
+  isCreate: boolean
+) {
+  const base: Record<string, unknown> = {
+    id,
+    name: String(product.name || '').trim().slice(0, 160),
+    category: String(product.category || DEFAULT_CATEGORIES[0]).trim().slice(0, 100),
+    unitWeightKg: Math.max(0, Math.min(10000, Number(product.unitWeightKg) || 0)),
+    unitWeightInput: Math.max(0, Math.min(1000000, Number(product.unitWeightInput) || 0)),
+    weightUnit: product.weightUnit === 'kg' ? 'kg' : 'g',
+    code: String(product.code || '').trim().slice(0, 80),
+    unitsPerCarton: Math.max(1, Math.min(10000, Number(product.unitsPerCarton) || 24)),
+    isCustom: Boolean(product.isCustom),
+    active: product.active !== false,
+    createdBy,
+    updatedAt: serverTimestamp(),
+  };
+  if (isCreate) {
+    base.createdAt = serverTimestamp();
+  }
+  return base;
+}
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseAuthUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [isAuthInitialized, setIsAuthInitialized] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const isBootstrappingRef = useRef(false);
+
+  const [cloudUsers, setCloudUsers] = useState<User[]>([]);
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+  const [cloudProductOverrides, setCloudProductOverrides] = useState<Map<string, Product & { active: boolean }>>(
+    () => new Map()
+  );
+  const [visits, setVisits] = useState<VisitRecord[]>([]);
+  const [fieldReports, setFieldReports] = useState<FieldVisitReport[]>([]);
+  const [filters, setFilters] = useState<FilterState>(defaultFilters);
+
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const authMetaSnap = await getDoc(doc(db, 'appMeta', 'auth'));
+      setIsAuthInitialized(authMetaSnap.exists());
+    } catch {
+      // Offline or rules check fallback
+    }
+  }, []);
+
+  const seedInitialDataOnce = useCallback(
+    async (adminUid: string, uidByStaffId: Map<string, string>) => {
+      const metaRef = doc(db, 'appMeta', 'seed');
+      try {
+        const metaSnap = await getDoc(metaRef);
+        if (metaSnap.exists()) return;
+
+        const batch = writeBatch(db);
+        batch.set(metaRef, {
+          seeded: true,
+          seededBy: adminUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        for (const v of INITIAL_VISITS.slice(0, 7)) {
+          const mappedManagerId = uidByStaffId.get(v.managerId) || v.managerId;
+          const vRef = doc(db, 'visits', v.id);
+          batch.set(
+            vRef,
+            buildVisitWritePayload(
+              v.id,
+              { ...v, managerId: mappedManagerId, authorUid: adminUid },
+              true
+            )
+          );
+        }
+
+        for (const r of INITIAL_FIELD_REPORTS.slice(0, 2)) {
+          const mappedAuthorId = uidByStaffId.get(r.authorId) || r.authorId;
+          const rRef = doc(db, 'fieldReports', r.id);
+          batch.set(
+            rRef,
+            buildFieldReportWritePayload(
+              r.id,
+              { ...r, authorId: mappedAuthorId },
+              adminUid,
+              true
+            )
+          );
+        }
+
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'appMeta/seed');
+      }
+    },
+    []
+  );
+
+  const resolveSignedInUser = useCallback(async (fbUser: FirebaseAuthUser) => {
+    const userRef = doc(db, 'users', fbUser.uid);
+    let userSnap;
+    try {
+      userSnap = await getDoc(userRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `users/${fbUser.uid}`);
+    }
+
+    const data = userSnap.data();
+    if (!userSnap.exists() || !data || data.active !== true) {
+      setCurrentUser(null);
+      setAuthNotice('هذا الحساب غير مفعل أو تم تعديل بيانات دخوله من قبل مدير التطبيق. يرجى تسجيل الدخول بالبيانات الجديدة.');
+      await signOut(auth);
+      return;
+    }
+
+    setCurrentUser({
+      id: fbUser.uid,
+      staffId: String(data.staffId || fbUser.uid),
+      name: String(data.name || 'مستخدم SDA'),
+      username: String(data.username || 'user'),
+      email: String(data.email || fbUser.email || ''),
+      role: data.role as UserRole,
+      province: (data.province || 'all') as Province | 'all',
+      phone: String(data.phone || ''),
+      teamOrRoute: String(data.teamOrRoute || ''),
+      active: Boolean(data.active),
+      authVersion: Number(data.authVersion) || 1,
+    });
+  }, []);
+
+  // Firebase Auth Readiness Gate & Bootstrap Flag Check
+  useEffect(() => {
+    let active = true;
+
+    const initCheck = async () => {
+      await refreshAuthStatus();
+    };
+    void initCheck();
+
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      setFirebaseUser(fbUser);
+
+      if (isBootstrappingRef.current) {
+        return;
+      }
+
+      if (!fbUser) {
+        setCurrentUser(null);
+        setCloudUsers([]);
+        setCustomCategories([]);
+        setCloudProductOverrides(new Map());
+        setVisits([]);
+        setFieldReports([]);
+        await refreshAuthStatus();
+        if (active) {
+          setAuthReady(true);
+          setIsLoadingAuth(false);
+        }
+        return;
+      }
+
+      setIsLoadingAuth(true);
+      try {
+        await refreshAuthStatus();
+        await resolveSignedInUser(fbUser);
+      } catch (error) {
+        console.error(error);
+        setAuthNotice('تعذر التحقق من حسابك. يرجى تسجيل الدخول مرة أخرى.');
+      } finally {
+        if (active) {
+          setAuthReady(true);
+          setIsLoadingAuth(false);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [refreshAuthStatus, resolveSignedInUser]);
+
+  // Firestore Real-Time Subscriptions (strictly gated on authReady && currentUser)
+  const currentUid = currentUser?.id || '';
+  const currentRole = currentUser?.role || '';
+  const currentProvince = currentUser?.province || '';
+
+  useEffect(() => {
+    if (!authReady || !currentUid || !currentRole) return;
+
+    const unsubs: Array<() => void> = [];
+
+    // 1. Categories
+    const catsQuery = query(collection(db, 'categories'), where('active', '==', true), limit(100));
+    unsubs.push(
+      onSnapshot(
+        catsQuery,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => String(d.data()?.name || '').trim())
+            .filter(Boolean);
+          setCustomCategories(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'categories')
+      )
+    );
+
+    // 2. Product overrides & custom items
+    const productsQuery = query(collection(db, 'products'), limit(200));
+    unsubs.push(
+      onSnapshot(
+        productsQuery,
+        (snap) => {
+          const map = new Map<string, Product & { active: boolean }>();
+          for (const d of snap.docs) {
+            const raw = d.data();
+            map.set(d.id, {
+              id: d.id,
+              name: String(raw.name || ''),
+              category: String(raw.category || DEFAULT_CATEGORIES[0]),
+              unitWeightKg: Number(raw.unitWeightKg) || 0,
+              unitWeightInput: Number(raw.unitWeightInput) || 0,
+              weightUnit: raw.weightUnit === 'kg' ? 'kg' : 'g',
+              code: String(raw.code || ''),
+              unitsPerCarton: Number(raw.unitsPerCarton) || 24,
+              isCustom: Boolean(raw.isCustom),
+              active: raw.active !== false,
+              createdAt: timestampToIso(raw.createdAt),
+            });
+          }
+          setCloudProductOverrides(map);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'products')
+      )
+    );
+
+    // 3. Visits (strictly scoped for branch sales_manager to pass security rules)
+    const visitsQuery =
+      currentRole === 'sales_manager' && currentProvince !== 'all'
+        ? query(collection(db, 'visits'), where('province', '==', currentProvince), limit(200))
+        : query(collection(db, 'visits'), limit(200));
+    unsubs.push(
+      onSnapshot(
+        visitsQuery,
+        (snap) => {
+          const list: VisitRecord[] = snap.docs.map((d) => {
+            const raw = d.data();
+            return {
+              id: d.id,
+              customerName: String(raw.customerName || ''),
+              ownerName: String(raw.ownerName || ''),
+              phone: String(raw.phone || ''),
+              storeType: normalizeStoreType(raw.storeType),
+              province: normalizeProvince(raw.province),
+              managerId: String(raw.managerId || ''),
+              managerName: String(raw.managerName || ''),
+              date: normalizeDateYYYYMMDD(raw.date),
+              timestamp: String(raw.timestamp || ''),
+              items: Array.isArray(raw.items) ? raw.items : [],
+              unavailableItems: Array.isArray(raw.unavailableItems) ? raw.unavailableItems : [],
+              visitPhotos: Array.isArray(raw.visitPhotos) ? raw.visitPhotos : [],
+              availablePhotos: Array.isArray(raw.availablePhotos) ? raw.availablePhotos : [],
+              unavailablePhotos: Array.isArray(raw.unavailablePhotos) ? raw.unavailablePhotos : [],
+              totalWeightKg: Number(raw.totalWeightKg) || 0,
+              totalItemsCount: Number(raw.totalItemsCount) || 0,
+              notes: String(raw.notes || ''),
+              createdAt: timestampToIso(raw.createdAt),
+            };
+          });
+          setVisits(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'visits')
+      )
+    );
+
+    // 4. Field Reports (strictly scoped for branch sales_manager)
+    const reportsQuery =
+      currentRole === 'sales_manager' && currentProvince !== 'all'
+        ? query(collection(db, 'fieldReports'), where('province', '==', currentProvince), limit(100))
+        : query(collection(db, 'fieldReports'), limit(100));
+    unsubs.push(
+      onSnapshot(
+        reportsQuery,
+        (snap) => {
+          const list: FieldVisitReport[] = snap.docs.map((d) => {
+            const raw = d.data();
+            return {
+              id: d.id,
+              title: String(raw.title || ''),
+              province: normalizeProvince(raw.province),
+              routeName: String(raw.routeName || ''),
+              date: normalizeDateYYYYMMDD(raw.date),
+              authorId: String(raw.authorId || raw.authorUid || ''),
+              authorName: String(raw.authorName || ''),
+              reportedStoreCount: Number(raw.reportedStoreCount) || 0,
+              useAutoStoreCount: Boolean(raw.useAutoStoreCount),
+              activities: Array.isArray(raw.activities) ? raw.activities : [],
+              threats: Array.isArray(raw.threats) ? raw.threats : [],
+              recommendations: Array.isArray(raw.recommendations) ? raw.recommendations : [],
+              stores: Array.isArray(raw.stores) ? raw.stores : [],
+              matrixRows: Array.isArray(raw.matrixRows) ? raw.matrixRows : [],
+              matrixCells: raw.matrixCells && typeof raw.matrixCells === 'object' ? raw.matrixCells : {},
+              photos: Array.isArray(raw.photos) ? raw.photos : [],
+              createdAt: timestampToIso(raw.createdAt),
+              updatedAt: timestampToIso(raw.updatedAt),
+            };
+          });
+          setFieldReports(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'fieldReports')
+      )
+    );
+
+    // 5. Users (Admin & SDA Manager see team list; branch sales_manager sees own profile)
+    if (currentRole === 'super_admin' || currentRole === 'sda_manager') {
+      const usersQuery = query(collection(db, 'users'), limit(100));
+      unsubs.push(
+        onSnapshot(
+          usersQuery,
+          (snap) => {
+            const list: User[] = snap.docs.map((d) => {
+              const raw = d.data();
+              return {
+                id: d.id,
+                staffId: String(raw.staffId || d.id),
+                name: String(raw.name || ''),
+                username: String(raw.username || ''),
+                email: String(raw.email || ''),
+                role: raw.role as UserRole,
+                province: raw.province as Province | 'all',
+                phone: String(raw.phone || ''),
+                teamOrRoute: String(raw.teamOrRoute || ''),
+                active: Boolean(raw.active),
+                authVersion: Number(raw.authVersion) || 1,
+              };
+            });
+            setCloudUsers(list);
+          },
+          (error) => handleFirestoreError(error, OperationType.LIST, 'users')
+        )
+      );
+    } else {
+      const selfRef = doc(db, 'users', currentUid);
+      unsubs.push(
+        onSnapshot(
+          selfRef,
+          (snap) => {
+            if (!snap.exists()) return;
+            const raw = snap.data();
+            const selfUser: User = {
+              id: snap.id,
+              staffId: String(raw.staffId || snap.id),
+              name: String(raw.name || ''),
+              username: String(raw.username || ''),
+              email: String(raw.email || ''),
+              role: raw.role as UserRole,
+              province: raw.province as Province | 'all',
+              phone: String(raw.phone || ''),
+              teamOrRoute: String(raw.teamOrRoute || ''),
+              active: Boolean(raw.active),
+              authVersion: Number(raw.authVersion) || 1,
+            };
+            setCloudUsers([selfUser]);
+            setCurrentUser(selfUser);
+          },
+          (error) => handleFirestoreError(error, OperationType.GET, `users/${currentUid}`)
+        )
+      );
+    }
+
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [authReady, currentUid, currentRole, currentProvince]);
+
+  // Sync filters when user changes
+  useEffect(() => {
+    if (!currentUser) {
+      setFilters(defaultFilters);
+      return;
+    }
+    if (currentUser.role === 'sales_manager' && currentUser.province !== 'all') {
+      setFilters((prev) => ({
+        ...prev,
+        province: currentUser.province as Province,
+        managerId: '',
+      }));
+    } else {
+      setFilters((prev) => ({
+        ...prev,
+        province: 'all',
+        managerId: '',
+      }));
+    }
+  }, [currentUser]);
+
+  // Merged Categories & Products (bundled catalog + Firestore overrides/additions)
+  const categories = useMemo(() => {
+    return Array.from(new Set([...DEFAULT_CATEGORIES, ...customCategories].map((c) => c.trim()).filter(Boolean)));
+  }, [customCategories]);
+
+  const products = useMemo(() => {
+    const result: Product[] = [];
+    const handledIds = new Set<string>();
+
+    for (const p of INITIAL_PRODUCTS) {
+      handledIds.add(p.id);
+      const override = cloudProductOverrides.get(p.id);
+      if (override) {
+        if (override.active) {
+          result.push(override);
+        }
+      } else {
+        result.push(p);
+      }
+    }
+
+    const customAdditions: Product[] = [];
+    cloudProductOverrides.forEach((p, id) => {
+      if (!handledIds.has(id) && p.active) {
+        customAdditions.push(p);
+      }
+    });
+
+    return [...customAdditions, ...result];
+  }, [cloudProductOverrides]);
+
+  const mergedVisits = useMemo(() => {
+    const list: VisitRecord[] = [];
+    const seen = new Set<string>();
+
+    for (const report of fieldReports) {
+      for (const store of report.stores) {
+        const id = `fvr-visit-${report.id}-${store.id}`;
+        seen.add(id);
+        const items = store.availableItems || [];
+        const unavailableItems = store.unavailableItems || [];
+        const totalItemsCount = items.reduce((sum, i) => sum + i.qty, 0);
+        const totalWeightKg =
+          Math.round(items.reduce((sum, i) => sum + i.totalWeightKg, 0) * 1000) / 1000;
+
+        list.push({
+          id,
+          customerName: store.storeName,
+          ownerName: store.ownerName || '',
+          phone: store.phone || '',
+          storeType: store.storeType || 'مفرد',
+          province: report.province,
+          managerId: report.authorId,
+          managerName: report.authorName,
+          date: store.visitDate || report.date,
+          timestamp: report.createdAt || new Date().toISOString(),
+          items,
+          unavailableItems,
+          visitPhotos: (store.photos || []).map((p) => ({
+            id: p.id,
+            dataUrl: p.dataUrl,
+            caption: p.caption || 'صورة زيارة المحل',
+          })),
+          availablePhotos: [],
+          unavailablePhotos: [],
+          totalWeightKg,
+          totalItemsCount,
+          notes: store.note || '',
+          createdAt: report.createdAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    for (const v of visits) {
+      if (!seen.has(v.id)) {
+        seen.add(v.id);
+        list.push(v);
+      }
+    }
+
+    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [fieldReports, visits]);
+
+  const scopedVisits = currentUser ? scopeVisitsByUser(mergedVisits, currentUser) : [];
+  const scopedUsers = currentUser ? scopeUsersByUser(cloudUsers, currentUser) : [];
+  const scopedFieldReports = currentUser
+    ? scopeFieldReportsByUser(fieldReports, currentUser)
+    : [];
+
+  // Create credentials via isolated secondary Auth without disrupting current admin session
+  const createSecondaryAccount = useCallback(
+    async (
+      username: string,
+      password: string,
+      startingVersion = 1
+    ): Promise<{ uid: string; authEmail: string; version: number }> => {
+      let version = Math.max(1, startingVersion);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const authEmail = toAuthEmail(username, version);
+        try {
+          const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, password);
+          const uid = cred.user.uid;
+          await signOut(secondaryAuth);
+          return { uid, authEmail, version };
+        } catch (err: any) {
+          if (err?.code === 'auth/email-already-in-use') {
+            version += 1;
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw new Error('تعذر إنشاء معرف دخول فريد للمستخدم');
+    },
+    []
+  );
+
+  // First-Run Bootstrap: Admin assigns initial passwords for all 5 SDA accounts
+  const bootstrapAuth = async (passwords: Record<string, string>): Promise<ActionResult> => {
+    setAuthNotice(null);
+
+    for (const u of INITIAL_USERS) {
+      const pw = (passwords[u.id] || '').trim();
+      if (pw.length < 6) {
+        return {
+          ok: false,
+          error: `كلمة المرور الخاصة بـ "${u.name}" يجب أن تكون 6 أحرف أو أرقام على الأقل`,
+        };
+      }
+    }
+
+    const adminSeed = INITIAL_USERS.find((u) => u.role === 'super_admin')!;
+    const adminPassword = passwords[adminSeed.id].trim();
+
+    try {
+      const metaSnap = await getDoc(doc(db, 'appMeta', 'auth'));
+      if (metaSnap.exists()) {
+        setIsAuthInitialized(true);
+        return {
+          ok: false,
+          error: 'تم تفعيل كلمات المرور الأولية مسبقاً. يرجى تسجيل الدخول باسم المستخدم وكلمة المرور.',
+        };
+      }
+    } catch {
+      // Proceed to bootstrap check
+    }
+
+    isBootstrappingRef.current = true;
+    try {
+      let adminVersion = 1;
+      let adminAuthEmail = toAuthEmail(adminSeed.username, adminVersion);
+      let adminCredUser: FirebaseAuthUser;
+
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
+        adminCredUser = cred.user;
+      } catch (err: any) {
+        if (err?.code === 'auth/operation-not-allowed') {
+          return {
+            ok: false,
+            code: 'auth/operation-not-allowed',
+            error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
+          };
+        }
+        if (err?.code === 'auth/email-already-in-use') {
+          try {
+            const cred = await signInWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
+            adminCredUser = cred.user;
+          } catch {
+            adminVersion = 2;
+            adminAuthEmail = toAuthEmail(adminSeed.username, adminVersion);
+            const cred = await createUserWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
+            adminCredUser = cred.user;
+          }
+        } else {
+          throw err;
+        }
+      }
+
+      const adminUid = adminCredUser.uid;
+      const uidByStaffId = new Map<string, string>();
+      uidByStaffId.set(adminSeed.id, adminUid);
+
+      // Write admin + authMeta + admin user + authLookup atomically
+      const adminBatch = writeBatch(db);
+      adminBatch.set(doc(db, 'appMeta', 'auth'), {
+        initialized: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      adminBatch.set(doc(db, 'admins', adminUid), {
+        uid: adminUid,
+        email: adminAuthEmail,
+        createdAt: serverTimestamp(),
+      });
+      adminBatch.set(doc(db, 'users', adminUid), {
+        uid: adminUid,
+        staffId: adminSeed.id,
+        name: adminSeed.name,
+        username: adminSeed.username,
+        email: adminAuthEmail,
+        role: adminSeed.role,
+        province: adminSeed.province,
+        phone: adminSeed.phone,
+        teamOrRoute: adminSeed.teamOrRoute || '',
+        authVersion: adminVersion,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      adminBatch.set(doc(db, 'authLookup', adminSeed.username), {
+        username: adminSeed.username,
+        authEmail: adminAuthEmail,
+        version: adminVersion,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await adminBatch.commit();
+
+      // Create the remaining 4 manager accounts cleanly on secondaryAuth
+      const others = INITIAL_USERS.filter((u) => u.id !== adminSeed.id);
+      const mgrBatch = writeBatch(db);
+      for (const u of others) {
+        const pw = passwords[u.id].trim();
+        const created = await createSecondaryAccount(u.username, pw, 1);
+        uidByStaffId.set(u.id, created.uid);
+
+        mgrBatch.set(doc(db, 'users', created.uid), {
+          uid: created.uid,
+          staffId: u.id,
+          name: u.name,
+          username: u.username,
+          email: created.authEmail,
+          role: u.role,
+          province: u.province,
+          phone: u.phone,
+          teamOrRoute: u.teamOrRoute || '',
+          authVersion: created.version,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        mgrBatch.set(doc(db, 'authLookup', u.username), {
+          username: u.username,
+          authEmail: created.authEmail,
+          version: created.version,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await mgrBatch.commit();
+
+      await seedInitialDataOnce(adminUid, uidByStaffId);
+      setIsAuthInitialized(true);
+      setFirebaseUser(adminCredUser);
+      await resolveSignedInUser(adminCredUser);
+      setAuthReady(true);
+      setIsLoadingAuth(false);
+      return { ok: true };
+    } catch (err: any) {
+      if (err?.code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          code: 'auth/operation-not-allowed',
+          error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
+        };
+      }
+      if (err?.code === 'auth/weak-password') {
+        return { ok: false, error: 'كلمة المرور ضعيفة جداً. يجب أن لا تقل عن 6 أحرف.' };
+      }
+      console.error('Bootstrap Auth Error:', err);
+      return { ok: false, error: 'تعذر حفظ كلمات المرور الأولية في السحابة، يرجى المحاولة مرة أخرى.' };
+    } finally {
+      isBootstrappingRef.current = false;
+    }
+  };
+
+  // Username + Password Login
+  const login = async (username: string, password: string): Promise<ActionResult> => {
+    setAuthNotice(null);
+    const cleanUsername = sanitizeUsername(username);
+    if (!cleanUsername || !password) {
+      return { ok: false, error: 'يرجى إدخال اسم المستخدم وكلمة المرور' };
+    }
+    if (!isValidUsernameFormat(cleanUsername)) {
+      return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+    }
+
+    try {
+      const lookupSnap = await getDoc(doc(db, 'authLookup', cleanUsername));
+      if (!lookupSnap.exists() || lookupSnap.data()?.active !== true) {
+        return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+      }
+
+      const authEmail = String(lookupSnap.data()?.authEmail || '');
+      if (!authEmail) {
+        return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+      }
+
+      await signInWithEmailAndPassword(auth, authEmail, password);
+      return { ok: true };
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          code: 'auth/operation-not-allowed',
+          error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
+        };
+      }
+      if (
+        code === 'auth/wrong-password' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/user-not-found'
+      ) {
+        return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+      }
+      if (code === 'auth/too-many-requests') {
+        return { ok: false, error: 'تم حظر المحاولات مؤقتاً لكثرة المحاولات الخاطئة. يرجى المحاولة بعد قليل.' };
+      }
+      return { ok: false, error: 'تعذر تسجيل الدخول، يرجى التأكد من الاتصال والمحاولة مرة أخرى.' };
+    }
+  };
+
+  const logout = async () => {
+    setAuthNotice(null);
+    await signOut(auth);
+  };
+
+  const addUser = async (userData: CreateUserInput): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'super_admin') {
+      return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
+    }
+
+    const cleanUsername = sanitizeUsername(userData.username);
+    if (!isValidUsernameFormat(cleanUsername)) {
+      return {
+        ok: false,
+        error: 'اسم المستخدم يجب أن يكون 3 أحرف على الأقل وبالأحرف الإنجليزية والأرقام فقط (مثال: ali.tikrit)',
+      };
+    }
+
+    const rawPassword = (userData.password || '').trim();
+    if (rawPassword.length < 6) {
+      return { ok: false, error: 'كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل' };
+    }
+
+    if (cloudUsers.some((u) => u.username.toLowerCase() === cleanUsername)) {
+      return { ok: false, error: 'اسم المستخدم مسجل مسبقاً لحساب آخر' };
+    }
+
+    let startingVersion = 1;
+    try {
+      const lookupSnap = await getDoc(doc(db, 'authLookup', cleanUsername));
+      if (lookupSnap.exists()) {
+        if (lookupSnap.data()?.active === true) {
+          return { ok: false, error: 'اسم المستخدم مسجل مسبقاً لحساب آخر' };
+        }
+        startingVersion = (Number(lookupSnap.data()?.version) || 1) + 1;
+      }
+    } catch {
+      // ignore if lookup doesn't exist
+    }
+
+    const resolvedProvince =
+      userData.role === 'super_admin' || userData.role === 'sda_manager'
+        ? 'all'
+        : normalizeProvince(userData.province);
+
+    try {
+      const created = await createSecondaryAccount(cleanUsername, rawPassword, startingVersion);
+      const staffId = `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', created.uid), {
+        uid: created.uid,
+        staffId,
+        name: String(userData.name || '').trim().slice(0, 120),
+        username: cleanUsername,
+        email: created.authEmail,
+        role: userData.role,
+        province: resolvedProvince,
+        phone: String(userData.phone || '').trim().slice(0, 40),
+        teamOrRoute: String(userData.teamOrRoute || '').trim().slice(0, 160),
+        authVersion: created.version,
+        active: userData.active !== false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'authLookup', cleanUsername), {
+        username: cleanUsername,
+        authEmail: created.authEmail,
+        version: created.version,
+        active: userData.active !== false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (userData.role === 'super_admin') {
+        batch.set(doc(db, 'admins', created.uid), {
+          uid: created.uid,
+          email: created.authEmail,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      return { ok: true };
+    } catch (err: any) {
+      if (err?.code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error: 'ميزة Email/Password غير مفعلة بعد في Firebase Console.',
+        };
+      }
+      if (err?.code === 'auth/weak-password') {
+        return { ok: false, error: 'كلمة المرور ضعيفة جداً (يجب أن لا تقل عن 6 أحرف).' };
+      }
+      handleFirestoreError(err, OperationType.CREATE, `users/${cleanUsername}`);
+    }
+  };
+
+  const updateUser = async (updated: UpdateUserInput): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'super_admin') {
+      return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
+    }
+
+    const existingTarget = cloudUsers.find((u) => u.id === updated.id);
+    if (!existingTarget) {
+      return { ok: false, error: 'الحساب المطلوب تعديله غير موجود' };
+    }
+
+    const isSelf = updated.id === currentUser.id;
+    const oldUsername = existingTarget.username.trim().toLowerCase();
+    const newUsername = isSelf ? oldUsername : sanitizeUsername(updated.username);
+    const newPassword = (updated.password || '').trim();
+
+    if (!isValidUsernameFormat(newUsername)) {
+      return {
+        ok: false,
+        error: 'اسم المستخدم يجب أن يكون 3 أحرف على الأقل وبالأحرف الإنجليزية والأرقام فقط',
+      };
+    }
+
+    if (
+      !isSelf &&
+      newUsername !== oldUsername &&
+      cloudUsers.some((u) => u.id !== updated.id && u.username.toLowerCase() === newUsername)
+    ) {
+      return { ok: false, error: 'اسم المستخدم الجديد مستخدم بالفعل لحساب آخر' };
+    }
+
+    if (newPassword && newPassword.length < 6) {
+      return { ok: false, error: 'كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل' };
+    }
+
+    if (!isSelf && newUsername !== oldUsername && !newPassword) {
+      return { ok: false, error: 'عند تغيير اسم المستخدم يرجى إدخال كلمة المرور الجديدة للحساب' };
+    }
+
+    const resolvedProvince =
+      updated.role === 'super_admin' || updated.role === 'sda_manager'
+        ? 'all'
+        : normalizeProvince(updated.province);
+
+    const cleanName = String(updated.name || '').trim().slice(0, 120);
+    const cleanPhone = String(updated.phone || '').trim().slice(0, 40);
+    const cleanTeam = String(updated.teamOrRoute || '').trim().slice(0, 160);
+
+    try {
+      // Self update: keep same UID, update password in place via updatePassword if supplied
+      if (isSelf) {
+        if (newPassword && auth.currentUser) {
+          try {
+            await updatePassword(auth.currentUser, newPassword);
+          } catch (pwErr: any) {
+            if (pwErr?.code === 'auth/requires-recent-login') {
+              return {
+                ok: false,
+                error: 'لتغيير كلمة مرور حسابك الشخصي يرجى تسجيل الخروج والدخول مجدداً ثم التعديل فوراً.',
+              };
+            }
+            throw pwErr;
+          }
+        }
+
+        await updateDoc(doc(db, 'users', updated.id), {
+          name: cleanName,
+          phone: cleanPhone,
+          teamOrRoute: cleanTeam,
+          updatedAt: serverTimestamp(),
+        });
+        return { ok: true };
+      }
+
+      // Updating another user WITHOUT changing username or password -> simple Firestore update
+      if (!newPassword && newUsername === oldUsername) {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', updated.id), {
+          name: cleanName,
+          role: updated.role,
+          province: resolvedProvince,
+          phone: cleanPhone,
+          teamOrRoute: cleanTeam,
+          active: updated.active !== false,
+          updatedAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'authLookup', oldUsername), {
+          active: updated.active !== false,
+          updatedAt: serverTimestamp(),
+        });
+        if (updated.role === 'super_admin') {
+          batch.set(doc(db, 'admins', updated.id), {
+            uid: updated.id,
+            email: existingTarget.email,
+            createdAt: serverTimestamp(),
+          });
+        } else if (existingTarget.role === 'super_admin') {
+          batch.delete(doc(db, 'admins', updated.id));
+        }
+        await batch.commit();
+        return { ok: true };
+      }
+
+      // Password reset or username rotation for another user -> provision fresh credentials cleanly
+      let baseVersion = (existingTarget.authVersion || 1) + 1;
+      try {
+        const oldLookupSnap = await getDoc(doc(db, 'authLookup', newUsername));
+        if (oldLookupSnap.exists()) {
+          baseVersion = Math.max(baseVersion, (Number(oldLookupSnap.data()?.version) || 1) + 1);
+        }
+      } catch {
+        // Ignore lookup error
+      }
+
+      const created = await createSecondaryAccount(newUsername, newPassword, baseVersion);
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', created.uid), {
+        uid: created.uid,
+        staffId: existingTarget.staffId || updated.id,
+        name: cleanName,
+        username: newUsername,
+        email: created.authEmail,
+        role: updated.role,
+        province: resolvedProvince,
+        phone: cleanPhone,
+        teamOrRoute: cleanTeam,
+        authVersion: created.version,
+        active: updated.active !== false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.delete(doc(db, 'users', updated.id));
+
+      if (oldUsername !== newUsername && oldUsername !== 'yasser.amer') {
+        batch.delete(doc(db, 'authLookup', oldUsername));
+      }
+      batch.set(doc(db, 'authLookup', newUsername), {
+        username: newUsername,
+        authEmail: created.authEmail,
+        version: created.version,
+        active: updated.active !== false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (existingTarget.role === 'super_admin') {
+        batch.delete(doc(db, 'admins', updated.id));
+      }
+      if (updated.role === 'super_admin') {
+        batch.set(doc(db, 'admins', created.uid), {
+          uid: created.uid,
+          email: created.authEmail,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+
+      // Re-link historical visits/fieldReports that referenced the rotated UID
+      const relinkBatch = writeBatch(db);
+      let hasRelinks = false;
+      for (const v of visits) {
+        if (v.managerId === updated.id) {
+          relinkBatch.update(doc(db, 'visits', v.id), {
+            managerId: created.uid,
+            managerName: cleanName,
+            updatedAt: serverTimestamp(),
+          });
+          hasRelinks = true;
+        }
+      }
+      for (const r of fieldReports) {
+        if (r.authorId === updated.id) {
+          relinkBatch.update(doc(db, 'fieldReports', r.id), {
+            authorId: created.uid,
+            authorName: cleanName,
+            updatedAt: serverTimestamp(),
+          });
+          hasRelinks = true;
+        }
+      }
+      if (hasRelinks) {
+        await relinkBatch.commit();
+      }
+
+      return { ok: true };
+    } catch (error: any) {
+      if (error?.code === 'auth/weak-password') {
+        return { ok: false, error: 'كلمة المرور ضعيفة جداً (يجب أن لا تقل عن 6 أحرف).' };
+      }
+      handleFirestoreError(error, OperationType.UPDATE, `users/${updated.id}`);
+    }
+  };
+
+  const deleteUser = async (id: string): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'super_admin') {
+      return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
+    }
+    if (id === currentUser.id) {
+      return { ok: false, error: 'لا يمكن حذف حسابك الشخصي أثناء تسجيل الدخول' };
+    }
+    const target = cloudUsers.find((u) => u.id === id);
+    if (!target) return { ok: true };
+
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'users', id));
+      if (target.username && target.username.toLowerCase() !== 'yasser.amer') {
+        batch.delete(doc(db, 'authLookup', target.username.toLowerCase()));
+      }
+      if (target.role === 'super_admin') {
+        batch.delete(doc(db, 'admins', id));
+      }
+      await batch.commit();
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `users/${id}`);
+    }
+  };
+
+  const addCategory = async (category: string): Promise<void> => {
+    if (!currentUser) return;
+    const trimmed = category.trim().slice(0, 100);
+    if (!trimmed) return;
+    if (categories.includes(trimmed)) return;
+    const catId = `cat-${await sha256Hex(trimmed)}`.slice(0, 40);
+    const catRef = doc(db, 'categories', catId);
+    try {
+      await setDoc(catRef, {
+        name: trimmed,
+        active: true,
+        createdBy: currentUser.id,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `categories/${catId}`);
+    }
+  };
+
+  const addProduct = async (
+    prodData: Omit<Product, 'id' | 'createdAt'>
+  ): Promise<Product | null> => {
+    if (!currentUser) return null;
+    const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const prodRef = doc(db, 'products', id);
+    try {
+      await setDoc(
+        prodRef,
+        buildProductWritePayload(id, { ...prodData, active: true }, currentUser.id, true)
+      );
+      if (prodData.category?.trim()) {
+        await addCategory(prodData.category);
+      }
+      return {
+        ...prodData,
+        id,
+        createdAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
+    }
+  };
+
+  const updateProduct = async (updated: Product): Promise<ActionResult> => {
+    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    const safeId = toSafeFirestoreId(updated.id, 'p');
+    const prodRef = doc(db, 'products', safeId);
+    try {
+      const existing = await getDoc(prodRef);
+      if (existing.exists()) {
+        await updateDoc(prodRef, {
+          name: String(updated.name || '').trim().slice(0, 160),
+          category: String(updated.category || DEFAULT_CATEGORIES[0]).trim().slice(0, 100),
+          unitWeightKg: Math.max(0, Math.min(10000, Number(updated.unitWeightKg) || 0)),
+          unitWeightInput: Math.max(0, Math.min(1000000, Number(updated.unitWeightInput) || 0)),
+          weightUnit: updated.weightUnit === 'kg' ? 'kg' : 'g',
+          code: String(updated.code || '').trim().slice(0, 80),
+          unitsPerCarton: Math.max(1, Math.min(10000, Number(updated.unitsPerCarton) || 24)),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(
+          prodRef,
+          buildProductWritePayload(safeId, { ...updated, active: true }, currentUser.id, true)
+        );
+      }
+      if (updated.category?.trim()) {
+        await addCategory(updated.category);
+      }
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `products/${safeId}`);
+    }
+  };
+
+  const deleteProduct = async (id: string): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'super_admin') {
+      return { ok: false, error: 'صلاحية حذف الأصناف لمدير التطبيق فقط' };
+    }
+    const safeId = toSafeFirestoreId(id, 'p');
+    const prodRef = doc(db, 'products', safeId);
+    const isBuiltIn = INITIAL_PRODUCTS.some((p) => p.id === safeId);
+    try {
+      if (isBuiltIn) {
+        const builtIn = INITIAL_PRODUCTS.find((p) => p.id === safeId)!;
+        const existing = await getDoc(prodRef);
+        if (existing.exists()) {
+          await updateDoc(prodRef, { active: false, updatedAt: serverTimestamp() });
+        } else {
+          await setDoc(
+            prodRef,
+            buildProductWritePayload(safeId, { ...builtIn, active: false }, currentUser.id, true)
+          );
+        }
+      } else {
+        await deleteDoc(prodRef);
+      }
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `products/${safeId}`);
+    }
+  };
+
+  const importProducts = async (newItems: Product[]): Promise<ActionResult> => {
+    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    try {
+      const itemsToSave = newItems.slice(0, 200);
+      const batch = writeBatch(db);
+      for (const item of itemsToSave) {
+        const safeId = toSafeFirestoreId(item.id || `p-${Date.now()}`, 'p');
+        batch.set(
+          doc(db, 'products', safeId),
+          buildProductWritePayload(safeId, { ...item, active: true }, currentUser.id, true)
+        );
+      }
+      await batch.commit();
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'products/import');
+    }
+  };
+
+  const addVisit = async (
+    visitData: Omit<VisitRecord, 'id' | 'createdAt'>
+  ): Promise<VisitRecord | null> => {
+    if (!currentUser) return null;
+    const id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      await setDoc(
+        doc(db, 'visits', id),
+        buildVisitWritePayload(id, { ...visitData, authorUid: currentUser.id }, true)
+      );
+      return {
+        ...visitData,
+        id,
+        createdAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `visits/${id}`);
+    }
+  };
+
+  const updateVisit = async (updated: VisitRecord): Promise<ActionResult> => {
+    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    const safeId = toSafeFirestoreId(updated.id, 'v');
+    try {
+      const visitRef = doc(db, 'visits', safeId);
+      const existing = await getDoc(visitRef);
+      const authorUid = existing.exists() ? String(existing.data()?.authorUid || currentUser.id) : currentUser.id;
+      const payload = buildVisitWritePayload(
+        safeId,
+        { ...updated, authorUid },
+        !existing.exists()
+      );
+      if (existing.exists()) {
+        await updateDoc(visitRef, payload);
+      } else {
+        await setDoc(visitRef, payload);
+      }
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `visits/${safeId}`);
+    }
+  };
+
+  const deleteVisit = async (id: string): Promise<ActionResult> => {
+    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    try {
+      if (id.startsWith('fvr-visit-')) {
+        for (const rep of fieldReports) {
+          const matchedStore = rep.stores.find((s) => `fvr-visit-${rep.id}-${s.id}` === id);
+          if (matchedStore) {
+            const nextStores = rep.stores.filter((s) => s.id !== matchedStore.id);
+            const repRef = doc(db, 'fieldReports', rep.id);
+            await updateDoc(repRef, {
+              stores: nextStores,
+              reportedStoreCount: rep.useAutoStoreCount ? nextStores.length : rep.reportedStoreCount,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        return { ok: true };
+      }
+      await deleteDoc(doc(db, 'visits', id));
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `visits/${id}`);
+    }
+  };
+
+  const clearAllVisits = async (): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'super_admin') {
+      return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'visits'), limit(200)));
+      const batch = writeBatch(db);
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'visits/clear');
+    }
+  };
+
+  const saveFieldReport = async (
+    reportData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'>,
+    existingId?: string
+  ): Promise<{ ok: boolean; report?: FieldVisitReport; error?: string }> => {
+    if (!currentUser) {
+      return { ok: false, error: 'يجب تسجيل الدخول لحفظ التقرير' };
+    }
+
+    const isUpdate = Boolean(existingId);
+    const id = existingId
+      ? toSafeFirestoreId(existingId, 'fvr')
+      : `fvr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const reportRef = doc(db, 'fieldReports', id);
+    try {
+      let existingAuthorUid = currentUser.id;
+      let existingAuthorId = currentUser.id;
+      let existsInCloud = false;
+
+      if (isUpdate) {
+        const snap = await getDoc(reportRef);
+        if (snap.exists()) {
+          existsInCloud = true;
+          existingAuthorUid = String(snap.data()?.authorUid || currentUser.id);
+          existingAuthorId = String(snap.data()?.authorId || currentUser.id);
+        }
+      }
+
+      const fullData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt'> = {
+        ...reportData,
+        authorId: isUpdate ? existingAuthorId : currentUser.id,
+        authorName: reportData.authorName || currentUser.name,
+      };
+
+      const payload = buildFieldReportWritePayload(
+        id,
+        fullData,
+        existingAuthorUid,
+        !existsInCloud
+      );
+
+      if (existsInCloud) {
+        await updateDoc(reportRef, payload);
+      } else {
+        await setDoc(reportRef, payload);
+      }
+
+      const nowIso = new Date().toISOString();
+      const saved: FieldVisitReport = {
+        ...fullData,
+        id,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return { ok: true, report: saved };
+    } catch (error) {
+      handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `fieldReports/${id}`);
+    }
+  };
+
+  const deleteFieldReport = async (id: string): Promise<ActionResult> => {
+    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    const safeId = toSafeFirestoreId(id, 'fvr');
+    try {
+      await deleteDoc(doc(db, 'fieldReports', safeId));
+      return { ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `fieldReports/${safeId}`);
+    }
+  };
+
+  const resetFilters = () => {
+    setFilters({
+      province:
+        currentUser?.role === 'sales_manager' && currentUser.province !== 'all'
+          ? (currentUser.province as Province)
+          : 'all',
+      dateFilter: 'all',
+      managerId: '',
+      storeType: 'all',
+      category: '',
+      searchQuery: '',
+    });
+  };
+
+  const resetToDefaultData = async () => {
+    if (!currentUser || currentUser.role !== 'super_admin') return;
+    try {
+      const uidByStaffId = new Map<string, string>();
+      for (const u of cloudUsers) {
+        if (u.staffId) uidByStaffId.set(u.staffId, u.id);
+      }
+      const batch = writeBatch(db);
+      for (const v of INITIAL_VISITS.slice(0, 7)) {
+        const mappedManagerId = uidByStaffId.get(v.managerId) || v.managerId;
+        batch.set(
+          doc(db, 'visits', v.id),
+          buildVisitWritePayload(
+            v.id,
+            { ...v, managerId: mappedManagerId, authorUid: currentUser.id },
+            true
+          )
+        );
+      }
+      for (const r of INITIAL_FIELD_REPORTS.slice(0, 2)) {
+        const mappedAuthorId = uidByStaffId.get(r.authorId) || r.authorId;
+        batch.set(
+          doc(db, 'fieldReports', r.id),
+          buildFieldReportWritePayload(r.id, { ...r, authorId: mappedAuthorId }, currentUser.id, true)
+        );
+      }
+      await batch.commit();
+      setFilters(defaultFilters);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'resetToDefaultData');
+    }
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        isLoadingAuth,
+        isAuthInitialized,
+        authNotice,
+        clearAuthNotice,
+        refreshAuthStatus,
+        isAuthenticated: Boolean(firebaseUser && currentUser),
+        currentUser,
+        login,
+        bootstrapAuth,
+        logout,
+        users: cloudUsers,
+        scopedUsers,
+        addUser,
+        updateUser,
+        deleteUser,
+        categories,
+        addCategory,
+        products,
+        addProduct,
+        updateProduct,
+        deleteProduct,
+        importProducts,
+        visits,
+        scopedVisits,
+        addVisit,
+        updateVisit,
+        deleteVisit,
+        clearAllVisits,
+        fieldReports,
+        scopedFieldReports,
+        saveFieldReport,
+        deleteFieldReport,
+        filters,
+        setFilters,
+        resetFilters,
+        resetToDefaultData,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useApp must be used within an AppProvider');
+  }
+  return context;
+};

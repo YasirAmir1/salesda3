@@ -1,0 +1,319 @@
+import React, { forwardRef } from 'react';
+import { VisitRecord } from '../types';
+import { formatDate, formatNumber } from '../utils/formatters';
+
+interface Props {
+  visit: VisitRecord;
+  mode?: 'print' | 'capture';
+}
+
+export const PrintableVisitReport = forwardRef<HTMLDivElement, Props>(
+  ({ visit, mode = 'print' }, ref) => {
+    const reportCode = visit.id.slice(0, 8).toUpperCase();
+    const printDate = new Date().toISOString().split('T')[0];
+    const unavailableItems = visit.unavailableItems || [];
+
+    const containerClass =
+      mode === 'capture'
+        ? 'bg-white text-slate-900 p-6 text-right font-sans w-[794px]'
+        : 'hidden print-only bg-white text-slate-900 p-0 text-right font-sans';
+
+    return (
+      <div ref={ref} dir="rtl" className={containerClass}>
+      {/* Top Official Accent Strip & Letterhead */}
+      <div className="border-b-2 border-slate-900 pb-4 mb-5">
+        <div className="h-1.5 w-full bg-indigo-700 rounded-full mb-4" />
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-indigo-700 text-white flex items-center justify-center font-black text-base tracking-wide shrink-0">
+              SDA
+            </div>
+            <div>
+              <div className="text-[11px] font-bold text-indigo-700">
+                منطقة المتابعة والجرد الميداني المركزية (SDA)
+              </div>
+              <h1 className="text-xl font-black text-slate-900 mt-0.5">
+                تقرير زيارة وجرد مخزون الزبون
+              </h1>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                نطاق التغطية: تكريت · الأنبار · ديالى
+              </div>
+            </div>
+          </div>
+
+          <div className="text-left text-[11px] bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 space-y-1 shrink-0 tabular-nums">
+            <div>
+              <span className="text-slate-500">رقم المرجع: </span>
+              <strong className="font-mono text-slate-900">{reportCode}</strong>
+            </div>
+            <div>
+              <span className="text-slate-500">تاريخ الزيارة: </span>
+              <strong className="text-slate-900">{formatDate(visit.date)}</strong>
+            </div>
+            <div>
+              <span className="text-slate-500">تاريخ الطباعة: </span>
+              <strong className="text-slate-700">{printDate}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Customer & Visit Information Table-Grid */}
+      <div className="print-avoid-break mb-5 border border-slate-300 rounded-xl overflow-hidden">
+        <div className="bg-slate-100 border-b border-slate-300 px-3.5 py-2 text-xs font-black text-slate-800">
+          بيانات المحل والزيارة الميدانية
+        </div>
+        <div className="grid grid-cols-2 divide-y divide-slate-200 text-xs">
+          <div className="px-3.5 py-2.5 border-l border-slate-200 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">اسم المحل / الزبون:</span>
+            <strong className="text-slate-950 font-black">{visit.customerName}</strong>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">نوع المحل / النشاط:</span>
+            <span className="px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-black">
+              {visit.storeType}
+            </span>
+          </div>
+          <div className="px-3.5 py-2.5 border-l border-slate-200 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">المحافظة:</span>
+            <strong className="text-slate-900">محافظة {visit.province}</strong>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">مدير المبيعات المسؤول:</span>
+            <strong className="text-indigo-900 font-black">{visit.managerName}</strong>
+          </div>
+          <div className="px-3.5 py-2.5 border-l border-slate-200 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">صاحب المحل / المسؤول:</span>
+            <strong className="text-slate-800">{visit.ownerName || 'غير محدد'}</strong>
+          </div>
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <span className="text-slate-500 font-semibold">رقم الهاتف:</span>
+            <strong className="text-slate-800 tabular-nums" dir="ltr">
+              {visit.phone || 'غير مسجل'}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* 4 KPI Summary Cards */}
+      <div className="print-avoid-break grid grid-cols-4 gap-3 mb-5">
+        <div className="border border-slate-300 rounded-xl p-3 bg-slate-50 text-center">
+          <div className="text-[10px] font-bold text-slate-500">الأصناف المتوفرة</div>
+          <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+            {formatNumber(visit.items.length, 0)} صنف
+          </div>
+        </div>
+        <div className="border border-slate-300 rounded-xl p-3 bg-slate-50 text-center">
+          <div className="text-[10px] font-bold text-slate-500">إجمالي القطع المتوفرة</div>
+          <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+            {formatNumber(visit.totalItemsCount, 0)} قطعة
+          </div>
+        </div>
+        <div className="border border-indigo-300 rounded-xl p-3 bg-indigo-50 text-center">
+          <div className="text-[10px] font-bold text-indigo-700">إجمالي الوزن (كغم)</div>
+          <div className="text-lg font-black text-indigo-950 mt-0.5 tabular-nums">
+            {formatNumber(visit.totalWeightKg, 2)} كغم
+          </div>
+        </div>
+        <div className="border border-rose-300 rounded-xl p-3 bg-rose-50 text-center">
+          <div className="text-[10px] font-bold text-rose-700">الأصناف غير المتوفرة</div>
+          <div className="text-lg font-black text-rose-950 mt-0.5 tabular-nums">
+            {formatNumber(unavailableItems.length, 0)} صنف
+          </div>
+        </div>
+      </div>
+
+      {/* Available Inventory Items Table */}
+      <div className="mb-5">
+        <div className="text-xs font-black text-slate-900 mb-2">
+          أولاً: الأصناف المتوفرة لدى المحل
+        </div>
+        <table className="w-full text-right text-xs border-collapse border border-slate-300">
+          <thead className="bg-slate-800 text-white">
+            <tr>
+              <th className="py-2 px-2.5 border border-slate-700 text-center w-10">ت</th>
+              <th className="py-2 px-2.5 border border-slate-700">صنف المنتج</th>
+              <th className="py-2 px-2.5 border border-slate-700">اسم المنتج</th>
+              <th className="py-2 px-2.5 border border-slate-700 text-center">القطع المتوفرة</th>
+              <th className="py-2 px-2.5 border border-slate-700 text-center">بالكرتون</th>
+              <th className="py-2 px-2.5 border border-slate-700 text-center">وزن القطعة</th>
+              <th className="py-2 px-2.5 border border-slate-700 text-center">إجمالي الوزن</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visit.items.length > 0 ? (
+              visit.items.map((item, idx) => (
+                <tr key={item.productId} className="even:bg-slate-50">
+                  <td className="py-2 px-2.5 border border-slate-300 text-center tabular-nums text-slate-500">
+                    {formatNumber(idx + 1, 0)}
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 text-slate-700 font-semibold">
+                    {item.category}
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 font-bold text-slate-900">
+                    {item.productName}
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 text-center font-bold text-indigo-900 tabular-nums">
+                    {formatNumber(item.qty, 0)} قطعة
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 text-center text-slate-600 tabular-nums">
+                    {item.unitsPerCarton ? formatNumber(item.unitsPerCarton, 0) : '-'}
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 text-center text-slate-600 tabular-nums">
+                    {formatNumber(item.unitWeightKg, 3)} كغم
+                  </td>
+                  <td className="py-2 px-2.5 border border-slate-300 text-center font-black text-slate-900 tabular-nums">
+                    {formatNumber(item.totalWeightKg, 2)} كغم
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={7} className="py-3 px-3 border border-slate-300 text-center text-slate-500">
+                  لا توجد أصناف متوفرة مسجلة في هذه الزيارة
+                </td>
+              </tr>
+            )}
+          </tbody>
+          <tfoot>
+            <tr className="bg-indigo-50 font-black text-indigo-950">
+              <td colSpan={3} className="py-2.5 px-3 border border-slate-300 text-right tabular-nums">
+                الإجمالي الكلي للأصناف المتوفرة ({formatNumber(visit.items.length, 0)} صنف)
+              </td>
+              <td className="py-2.5 px-2.5 border border-slate-300 text-center tabular-nums">
+                {formatNumber(visit.totalItemsCount, 0)} قطعة
+              </td>
+              <td colSpan={2} className="py-2.5 px-2.5 border border-slate-300 text-center text-slate-500">
+                -
+              </td>
+              <td className="py-2.5 px-2.5 border border-slate-300 text-center tabular-nums">
+                {formatNumber(visit.totalWeightKg, 2)} كغم
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {/* Unavailable Items & Reasons Table */}
+      <div className="print-avoid-break mb-5">
+        <div className="text-xs font-black text-rose-900 mb-2">
+          ثانياً: الأصناف غير المتوفرة وأسباب عدم توفرها
+        </div>
+        <table className="w-full text-right text-xs border-collapse border border-rose-300">
+          <thead className="bg-rose-800 text-white">
+            <tr>
+              <th className="py-2 px-2.5 border border-rose-700 text-center w-10">ت</th>
+              <th className="py-2 px-2.5 border border-rose-700">صنف المنتج</th>
+              <th className="py-2 px-2.5 border border-rose-700">اسم المنتج</th>
+              <th className="py-2 px-2.5 border border-rose-700">السبب الذي جعل الصنف غير متوفر</th>
+            </tr>
+          </thead>
+          <tbody>
+            {unavailableItems.length > 0 ? (
+              unavailableItems.map((item, idx) => (
+                <tr key={`${item.productId}-${idx}`} className="even:bg-rose-50/40">
+                  <td className="py-2 px-2.5 border border-rose-200 text-center tabular-nums text-slate-500">
+                    {formatNumber(idx + 1, 0)}
+                  </td>
+                  <td className="py-2 px-2.5 border border-rose-200 text-slate-700 font-semibold">
+                    {item.category}
+                  </td>
+                  <td className="py-2 px-2.5 border border-rose-200 font-bold text-slate-900">
+                    {item.productName || 'غير محدد (على مستوى الصنف)'}
+                  </td>
+                  <td className="py-2 px-2.5 border border-rose-200 text-rose-900 font-semibold">
+                    {item.reason}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={4} className="py-3 px-3 border border-rose-200 text-center text-slate-500">
+                  كافة الأصناف متوفرة ولا توجد نواقص مسجلة في هذه الزيارة
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Notes Section */}
+      <div className="print-avoid-break mb-5 border border-slate-300 rounded-xl p-3.5 bg-slate-50/60">
+        <div className="text-[11px] font-black text-slate-700 mb-1">
+          ملاحظات مدير المبيعات والتوصيات الميدانية:
+        </div>
+        <p className="text-xs text-slate-800 leading-relaxed">
+          {visit.notes || 'لا توجد ملاحظات إضافية مسجلة خلال هذه الزيارة.'}
+        </p>
+      </div>
+
+      {/* Visit Photos Documentation */}
+      {((visit.availablePhotos?.length || 0) > 0 ||
+        (visit.unavailablePhotos?.length || 0) > 0 ||
+        (visit.visitPhotos?.length || 0) > 0) && (
+        <div className="mb-5 space-y-3">
+          <div className="text-xs font-black text-slate-900 border-b border-slate-200 pb-1">
+            ثالثاً: التوثيق المصوّر للزيارة الميدانية
+          </div>
+          {[
+            {
+              title: 'صور الأصناف المتوفرة لدى المحل',
+              photos: visit.availablePhotos || [],
+              borderClass: 'border-indigo-300',
+              headerClass: 'bg-indigo-50 text-indigo-950 border-indigo-200',
+            },
+            {
+              title: 'صور الأصناف غير المتوفرة ومنتجات الشركات المنافسة',
+              photos: visit.unavailablePhotos || [],
+              borderClass: 'border-rose-300',
+              headerClass: 'bg-rose-50 text-rose-950 border-rose-200',
+            },
+            {
+              title: 'صور الزيارة الميدانية العامة',
+              photos: visit.visitPhotos || [],
+              borderClass: 'border-emerald-300',
+              headerClass: 'bg-emerald-50 text-emerald-950 border-emerald-200',
+            },
+          ]
+            .filter((g) => g.photos.length > 0)
+            .map((group) => (
+              <div key={group.title} className="print-avoid-break space-y-1.5">
+                <div
+                  className={`inline-block px-2.5 py-0.5 rounded border text-[10px] font-black ${group.headerClass}`}
+                >
+                  {group.title} ({formatNumber(group.photos.length, 0)})
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {group.photos.map((photo, idx) => (
+                    <div
+                      key={photo.id}
+                      className={`print-avoid-break rounded-lg border overflow-hidden bg-white ${group.borderClass}`}
+                    >
+                      <div className="h-28 bg-slate-100 overflow-hidden">
+                        <img
+                          src={photo.dataUrl}
+                          alt={photo.caption || `${group.title} ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="px-2 py-1 bg-slate-50 border-t border-slate-200 text-[9.5px] font-bold text-slate-800 leading-tight">
+                        {formatNumber(idx + 1, 0)}. {photo.caption || 'صورة موثقة'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+
+      {/* Footer note */}
+      <div className="mt-6 pt-3 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-400">
+        <span>صادر عن منطقة SDA لإدارة الزيارات والجرد الميداني</span>
+        <span>تصميم وبرمجة ياسر عامر</span>
+      </div>
+    </div>
+  );
+  }
+);
+PrintableVisitReport.displayName = 'PrintableVisitReport';

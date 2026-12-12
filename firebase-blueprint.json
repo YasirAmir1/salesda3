@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Trusted administrator marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Admin-managed SDA team member profile with role and province scoping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 60, "pattern": "^[a-z0-9._-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["super_admin", "sda_manager", "sales_manager"] },
+        "province": { "type": "string", "enum": ["all", "تكريت", "الأنبار", "ديالى"] },
+        "phone": { "type": "string", "maxLength": 40 },
+        "teamOrRoute": { "type": "string", "maxLength": 160 },
+        "authVersion": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "staffId", "name", "username", "email", "role", "province", "phone", "teamOrRoute", "authVersion", "active", "createdAt", "updatedAt"]
+    },
+    "AuthLookup": {
+      "title": "Username Auth Lookup",
+      "description": "Maps lowercase username to its internal Firebase Auth synthetic email without exposing passwords or PII.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 60, "pattern": "^[a-z0-9._-]+$" },
+        "authEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "version": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "authEmail", "version", "active", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Product Category",
+      "description": "Custom or synced product category in the SDA catalog.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product Item",
+      "description": "Catalog product override or custom item stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unitWeightKg": { "type": "number" },
+        "unitWeightInput": { "type": "number" },
+        "weightUnit": { "type": "string", "enum": ["kg", "g"] },
+        "code": { "type": "string", "maxLength": 80 },
+        "unitsPerCarton": { "type": "number" },
+        "isCustom": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "unitWeightKg", "unitWeightInput", "weightUnit", "code", "unitsPerCarton", "isCustom", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VisitRecord": {
+      "title": "Visit Record",
+      "description": "Customer store visit inventory record scoped by province.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "storeType": { "type": "string", "enum": ["جملة", "مفرد", "مول"] },
+        "province": { "type": "string", "enum": ["تكريت", "الأنبار", "ديالى"] },
+        "managerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "managerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "items": { "type": "array" },
+        "unavailableItems": { "type": "array" },
+        "visitPhotos": { "type": "array" },
+        "availablePhotos": { "type": "array" },
+        "unavailablePhotos": { "type": "array" },
+        "totalWeightKg": { "type": "number" },
+        "totalItemsCount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerName", "ownerName", "phone", "storeType", "province", "managerId", "managerName", "authorUid", "date", "timestamp", "items", "unavailableItems", "visitPhotos", "availablePhotos", "unavailablePhotos", "totalWeightKg", "totalItemsCount", "notes", "createdAt", "updatedAt"]
+    },
+    "FieldVisitReport": {
+      "title": "Field Visit Report",
+      "description": "Manager field route report containing per-store visit records and matrix cells.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "province": { "type": "string", "enum": ["تكريت", "الأنبار", "ديالى"] },
+        "routeName": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reportedStoreCount": { "type": "number" },
+        "useAutoStoreCount": { "type": "boolean" },
+        "activities": { "type": "array" },
+        "threats": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "stores": { "type": "array" },
+        "matrixRows": { "type": "array" },
+        "matrixCells": { "type": "object" },
+        "photos": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "province", "routeName", "date", "authorId", "authorUid", "authorName", "reportedStoreCount", "useAutoStoreCount", "activities", "threats", "recommendations", "stores", "matrixRows", "matrixCells", "photos", "createdAt", "updatedAt"]
+    },
+    "AppMeta": {
+      "title": "App Metadata",
+      "description": "Sentinel state tracking one-time bootstrap and sample data initialization.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "initialized": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator UIDs."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Admin-managed user profiles with RBAC role and province."
+    },
+    "/authLookup/{username}": {
+      "schema": { "$ref": "#/entities/AuthLookup" },
+      "description": "Username-to-synthetic-email resolution for Firebase Email/Password sign-in."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories shared across the SDA region."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Custom or overridden product catalog entries."
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitRecord" },
+      "description": "Individual customer inventory visits scoped by province."
+    },
+    "/fieldReports/{reportId}": {
+      "schema": { "$ref": "#/entities/FieldVisitReport" },
+      "description": "Field visit reports containing store sheets and availability matrices."
+    },
+    "/appMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/AppMeta" },
+      "description": "Sentinel documents (`auth` and `seed`) for bootstrap and sample seeding."
+    }
+  }
+}
