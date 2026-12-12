@@ -25,9 +25,11 @@ export const PrintableVisitReport = forwardRef<HTMLDivElement, Props>(
         <div className="h-1.5 w-full bg-indigo-700 rounded-full mb-4" />
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-indigo-700 text-white flex items-center justify-center font-black text-base tracking-wide shrink-0">
-              SDA
-            </div>
+            <img
+              src="/assets/aistudio/SDA_d8507cf2.JPG"
+              alt="شعار SDA"
+              className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+            />
             <div>
               <div className="text-[11px] font-bold text-indigo-700">
                 منطقة المتابعة والجرد الميداني المركزية (SDA)

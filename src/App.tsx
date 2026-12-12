@@ -26,9 +26,11 @@ const MainAppContent: React.FC = () => {
         className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700 gap-3"
         dir="rtl"
       >
-        <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-sm animate-pulse">
-          SDA
-        </div>
+        <img
+          src="/assets/aistudio/SDA_d8507cf2.JPG"
+          alt="شعار SDA"
+          className="w-12 h-12 rounded-xl object-cover shadow-sm animate-pulse border border-slate-200"
+        />
         <div className="text-sm font-bold text-slate-600">جاري التحقق من حالة الحساب والاتصال السحابي...</div>
       </div>
     );

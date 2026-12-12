@@ -25,11 +25,15 @@ import {
 import {
   auth,
   db,
+  FIREBASE_DATABASE_ID,
+  type FirestoreConnectionStatus,
   handleFirestoreError,
   isValidUsernameFormat,
   OperationType,
+  resolveLoginIdentifier,
   secondaryAuth,
   sha256Hex,
+  testConnection,
   toAuthEmail,
   toSafeFirestoreId,
 } from '../firebase';
@@ -69,9 +73,11 @@ interface ActionResult {
 interface AppContextType {
   isLoadingAuth: boolean;
   isAuthInitialized: boolean;
+  isFirestoreMissing: boolean;
+  isFirestoreRulesMissing: boolean;
   authNotice: string | null;
   clearAuthNotice: () => void;
-  refreshAuthStatus: () => Promise<void>;
+  refreshAuthStatus: () => Promise<FirestoreConnectionStatus | null>;
   isAuthenticated: boolean;
   currentUser: User | null;
   login: (username: string, password: string) => Promise<ActionResult>;
@@ -252,11 +258,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [firebaseUser, setFirebaseUser] = useState<FirebaseAuthUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isAuthInitialized, setIsAuthInitialized] = useState<boolean>(false);
+  const [isFirestoreMissing, setIsFirestoreMissing] = useState<boolean>(false);
+  const [isFirestoreRulesMissing, setIsFirestoreRulesMissing] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const isBootstrappingRef = useRef(false);
+  const refreshInFlightRef = useRef<Promise<FirestoreConnectionStatus | null> | null>(null);
 
   const [cloudUsers, setCloudUsers] = useState<User[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([]);
@@ -269,13 +278,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
-  const refreshAuthStatus = useCallback(async () => {
-    try {
-      const authMetaSnap = await getDoc(doc(db, 'appMeta', 'auth'));
-      setIsAuthInitialized(authMetaSnap.exists());
-    } catch {
-      // Offline or rules check fallback
+  const refreshAuthStatus = useCallback(async (): Promise<FirestoreConnectionStatus | null> => {
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
+
+    const run = (async (): Promise<FirestoreConnectionStatus | null> => {
+      try {
+        const timedOutToken: FirestoreConnectionStatus = {
+          ok: false,
+          missingDatabase: typeof navigator === 'undefined' ? true : navigator.onLine,
+        };
+        const conn = await Promise.race([
+          testConnection(),
+          new Promise<FirestoreConnectionStatus>((resolve) =>
+            setTimeout(() => resolve(timedOutToken), 3500)
+          ),
+        ]);
+
+        if (conn.ok) {
+          setIsFirestoreMissing(false);
+          setIsFirestoreRulesMissing(false);
+          setIsAuthInitialized(Boolean(conn.authInitialized));
+          return conn;
+        }
+
+        if (conn.permissionDenied) {
+          setIsFirestoreMissing(false);
+          setIsFirestoreRulesMissing(true);
+          return conn;
+        }
+
+        if (conn.missingDatabase || (conn.offline && (typeof navigator === 'undefined' || navigator.onLine))) {
+          setIsFirestoreMissing(true);
+          setIsFirestoreRulesMissing(false);
+        }
+        return conn;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = run;
+    return run;
   }, []);
 
   const seedInitialDataOnce = useCallback(
@@ -333,7 +380,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let userSnap;
     try {
       userSnap = await getDoc(userRef);
-    } catch (error) {
+    } catch (error: any) {
+      const code = String(error?.code || '');
+      const msg = String(error?.message || '');
+      if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+        setIsFirestoreRulesMissing(true);
+        setCurrentUser(null);
+        setAuthNotice(
+          'تم رفض الوصول إلى قاعدة البيانات: يرجى نشر قواعد الحماية (Firestore Rules) في لوحة Firebase ثم المحاولة مجدداً.'
+        );
+        await signOut(auth).catch(() => {});
+        return;
+      }
+      if (code === 'unavailable' || msg.includes('offline') || msg.includes('not found')) {
+        setIsFirestoreMissing(true);
+        setCurrentUser(null);
+        setAuthNotice('تعذر الاتصال بقاعدة بيانات Firestore. يرجى التأكد من إعداد القاعدة والمحاولة مجدداً.');
+        await signOut(auth).catch(() => {});
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, `users/${fbUser.uid}`);
     }
 
@@ -341,7 +406,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!userSnap.exists() || !data || data.active !== true) {
       setCurrentUser(null);
       setAuthNotice('هذا الحساب غير مفعل أو تم تعديل بيانات دخوله من قبل مدير التطبيق. يرجى تسجيل الدخول بالبيانات الجديدة.');
-      await signOut(auth);
+      await signOut(auth).catch(() => {});
       return;
     }
 
@@ -364,11 +429,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     let active = true;
 
-    const initCheck = async () => {
-      await refreshAuthStatus();
-    };
-    void initCheck();
-
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!active) return;
       setFirebaseUser(fbUser);
@@ -384,20 +444,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCloudProductOverrides(new Map());
         setVisits([]);
         setFieldReports([]);
-        await refreshAuthStatus();
         if (active) {
           setAuthReady(true);
           setIsLoadingAuth(false);
         }
+        void refreshAuthStatus();
         return;
       }
 
       setIsLoadingAuth(true);
       try {
-        await refreshAuthStatus();
+        const status = await refreshAuthStatus();
+        if (status?.permissionDenied) {
+          setCurrentUser(null);
+          await signOut(auth).catch(() => {});
+          return;
+        }
+        if (status?.missingDatabase) {
+          setCurrentUser(null);
+          await signOut(auth).catch(() => {});
+          return;
+        }
         await resolveSignedInUser(fbUser);
-      } catch (error) {
-        console.error(error);
+      } catch {
+        setCurrentUser(null);
         setAuthNotice('تعذر التحقق من حسابك. يرجى تسجيل الدخول مرة أخرى.');
       } finally {
         if (active) {
@@ -762,12 +832,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const adminPassword = passwords[adminSeed.id].trim();
 
     try {
-      const metaSnap = await getDoc(doc(db, 'appMeta', 'auth'));
-      if (metaSnap.exists()) {
+      const conn = await Promise.race([
+        testConnection(),
+        new Promise<FirestoreConnectionStatus>((resolve) =>
+          setTimeout(() => resolve({ ok: false, missingDatabase: true }), 4000)
+        ),
+      ]);
+      if (conn.ok && conn.authInitialized) {
+        setIsFirestoreMissing(false);
+        setIsFirestoreRulesMissing(false);
         setIsAuthInitialized(true);
         return {
           ok: false,
           error: 'تم تفعيل كلمات المرور الأولية مسبقاً. يرجى تسجيل الدخول باسم المستخدم وكلمة المرور.',
+        };
+      }
+      if (conn.permissionDenied) {
+        setIsFirestoreRulesMissing(true);
+        return {
+          ok: false,
+          error:
+            'تم رفض الوصول إلى قاعدة البيانات: يرجى نشر قواعد الحماية (Firestore Rules) في لوحة مشروع salesda-6a546 أولاً ثم المحاولة مجدداً.',
+        };
+      }
+      if (conn.missingDatabase || conn.offline) {
+        setIsFirestoreMissing(true);
+        return {
+          ok: false,
+          error: `قاعدة بيانات Firestore (${FIREBASE_DATABASE_ID}) غير متاحة بعد في مشروع salesda-6a546. يرجى التأكد من وجودها ونشر قواعد الحماية أولاً.`,
         };
       }
     } catch {
@@ -778,51 +870,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       let adminVersion = 1;
       let adminAuthEmail = toAuthEmail(adminSeed.username, adminVersion);
-      let adminCredUser: FirebaseAuthUser;
+      let adminCredUser: FirebaseAuthUser | null = null;
 
-      try {
-        const cred = await createUserWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
-        adminCredUser = cred.user;
-      } catch (err: any) {
-        if (err?.code === 'auth/operation-not-allowed') {
-          return {
-            ok: false,
-            code: 'auth/operation-not-allowed',
-            error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
-          };
-        }
-        if (err?.code === 'auth/email-already-in-use') {
-          try {
-            const cred = await signInWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
-            adminCredUser = cred.user;
-          } catch {
-            adminVersion = 2;
-            adminAuthEmail = toAuthEmail(adminSeed.username, adminVersion);
-            const cred = await createUserWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
-            adminCredUser = cred.user;
+      for (let attempt = 1; attempt <= 10; attempt++) {
+        adminVersion = attempt;
+        adminAuthEmail = toAuthEmail(adminSeed.username, adminVersion);
+        try {
+          const cred = await createUserWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
+          adminCredUser = cred.user;
+          break;
+        } catch (err: any) {
+          if (err?.code === 'auth/operation-not-allowed') {
+            return {
+              ok: false,
+              code: 'auth/operation-not-allowed',
+              error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
+            };
           }
-        } else {
+          if (err?.code === 'auth/email-already-in-use') {
+            try {
+              const cred = await signInWithEmailAndPassword(auth, adminAuthEmail, adminPassword);
+              adminCredUser = cred.user;
+              break;
+            } catch {
+              continue;
+            }
+          }
           throw err;
         }
+      }
+
+      if (!adminCredUser) {
+        throw new Error('تعذر إنشاء أو تفعيل حساب مدير التطبيق');
       }
 
       const adminUid = adminCredUser.uid;
       const uidByStaffId = new Map<string, string>();
       uidByStaffId.set(adminSeed.id, adminUid);
 
-      // Write admin + authMeta + admin user + authLookup atomically
-      const adminBatch = writeBatch(db);
-      adminBatch.set(doc(db, 'appMeta', 'auth'), {
+      // Provision the 4 manager Auth accounts first so Firestore is only marked initialized
+      // if all 5 Firebase Auth accounts succeeded cleanly.
+      const others = INITIAL_USERS.filter((u) => u.id !== adminSeed.id);
+      const provisionedManagers: Array<{
+        user: (typeof INITIAL_USERS)[number];
+        uid: string;
+        authEmail: string;
+        version: number;
+      }> = [];
+
+      for (const u of others) {
+        const pw = passwords[u.id].trim();
+        const created = await createSecondaryAccount(u.username, pw, 1);
+        uidByStaffId.set(u.id, created.uid);
+        provisionedManagers.push({
+          user: u,
+          uid: created.uid,
+          authEmail: created.authEmail,
+          version: created.version,
+        });
+      }
+
+      // Write admin + authMeta + all 5 users + all 5 authLookup records in one atomic batch
+      const setupBatch = writeBatch(db);
+      setupBatch.set(doc(db, 'appMeta', 'auth'), {
         initialized: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      adminBatch.set(doc(db, 'admins', adminUid), {
+      setupBatch.set(doc(db, 'admins', adminUid), {
         uid: adminUid,
         email: adminAuthEmail,
         createdAt: serverTimestamp(),
       });
-      adminBatch.set(doc(db, 'users', adminUid), {
+      setupBatch.set(doc(db, 'users', adminUid), {
         uid: adminUid,
         staffId: adminSeed.id,
         name: adminSeed.name,
@@ -837,7 +957,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      adminBatch.set(doc(db, 'authLookup', adminSeed.username), {
+      setupBatch.set(doc(db, 'authLookup', adminSeed.username), {
         username: adminSeed.username,
         authEmail: adminAuthEmail,
         version: adminVersion,
@@ -845,50 +965,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await adminBatch.commit();
 
-      // Create the remaining 4 manager accounts cleanly on secondaryAuth
-      const others = INITIAL_USERS.filter((u) => u.id !== adminSeed.id);
-      const mgrBatch = writeBatch(db);
-      for (const u of others) {
-        const pw = passwords[u.id].trim();
-        const created = await createSecondaryAccount(u.username, pw, 1);
-        uidByStaffId.set(u.id, created.uid);
-
-        mgrBatch.set(doc(db, 'users', created.uid), {
-          uid: created.uid,
+      for (const mgr of provisionedManagers) {
+        const u = mgr.user;
+        setupBatch.set(doc(db, 'users', mgr.uid), {
+          uid: mgr.uid,
           staffId: u.id,
           name: u.name,
           username: u.username,
-          email: created.authEmail,
+          email: mgr.authEmail,
           role: u.role,
           province: u.province,
           phone: u.phone,
           teamOrRoute: u.teamOrRoute || '',
-          authVersion: created.version,
+          authVersion: mgr.version,
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        mgrBatch.set(doc(db, 'authLookup', u.username), {
+        setupBatch.set(doc(db, 'authLookup', u.username), {
           username: u.username,
-          authEmail: created.authEmail,
-          version: created.version,
+          authEmail: mgr.authEmail,
+          version: mgr.version,
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
-      await mgrBatch.commit();
+
+      await Promise.race([
+        setupBatch.commit(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+        ),
+      ]);
 
       await seedInitialDataOnce(adminUid, uidByStaffId);
+      setIsFirestoreMissing(false);
+      setIsFirestoreRulesMissing(false);
       setIsAuthInitialized(true);
       setFirebaseUser(adminCredUser);
       await resolveSignedInUser(adminCredUser);
+      await refreshAuthStatus();
       setAuthReady(true);
       setIsLoadingAuth(false);
       return { ok: true };
     } catch (err: any) {
+      await signOut(auth).catch(() => {});
       if (err?.code === 'auth/operation-not-allowed') {
         return {
           ok: false,
@@ -899,37 +1022,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (err?.code === 'auth/weak-password') {
         return { ok: false, error: 'كلمة المرور ضعيفة جداً. يجب أن لا تقل عن 6 أحرف.' };
       }
-      console.error('Bootstrap Auth Error:', err);
+      if (
+        err?.code === 'permission-denied' ||
+        String(err?.message || '').includes('Missing or insufficient permissions')
+      ) {
+        setIsFirestoreRulesMissing(true);
+        return {
+          ok: false,
+          error:
+            'تم رفض الكتابة في قاعدة بيانات Firestore: يرجى نشر قواعد الحماية (Firestore Rules) في لوحة مشروع salesda-6a546 أولاً ثم المحاولة مجدداً.',
+        };
+      }
+      if (
+        err?.message === 'FIRESTORE_TIMEOUT' ||
+        err?.code === 'not-found' ||
+        err?.code === 'unavailable' ||
+        String(err?.message || '').includes('not found')
+      ) {
+        setIsFirestoreMissing(true);
+        return {
+          ok: false,
+          error: `تعذر الوصول إلى قاعدة بيانات Firestore (${FIREBASE_DATABASE_ID}) في مشروع salesda-6a546. تأكد من وجود القاعدة ونشر قواعد الحماية في لوحة Firebase.`,
+        };
+      }
       return { ok: false, error: 'تعذر حفظ كلمات المرور الأولية في السحابة، يرجى المحاولة مرة أخرى.' };
     } finally {
       isBootstrappingRef.current = false;
     }
   };
 
-  // Username + Password Login
-  const login = async (username: string, password: string): Promise<ActionResult> => {
+  // Username Handle or Email + Password Login
+  const login = async (usernameOrEmail: string, password: string): Promise<ActionResult> => {
     setAuthNotice(null);
-    const cleanUsername = sanitizeUsername(username);
-    if (!cleanUsername || !password) {
-      return { ok: false, error: 'يرجى إدخال اسم المستخدم وكلمة المرور' };
+    const trimmed = (usernameOrEmail || '').trim();
+    if (!trimmed || !password) {
+      return { ok: false, error: 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني وكلمة المرور' };
     }
-    if (!isValidUsernameFormat(cleanUsername)) {
+
+    const resolved = resolveLoginIdentifier(trimmed);
+    if (resolved.kind === 'invalid') {
       return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
     }
 
+    const resolveLookupAuthEmail = async (handle: string): Promise<{ authEmail: string | null; inactive?: boolean }> => {
+      const lookupSnap = await getDoc(doc(db, 'authLookup', handle));
+      if (!lookupSnap.exists()) {
+        return { authEmail: null };
+      }
+      if (lookupSnap.data()?.active !== true) {
+        return { authEmail: null, inactive: true };
+      }
+      return { authEmail: String(lookupSnap.data()?.authEmail || '') || null };
+    };
+
     try {
-      const lookupSnap = await getDoc(doc(db, 'authLookup', cleanUsername));
-      if (!lookupSnap.exists() || lookupSnap.data()?.active !== true) {
-        return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+      if (resolved.kind === 'handle') {
+        const lookedUp = await resolveLookupAuthEmail(resolved.handle);
+        if (lookedUp.inactive || !lookedUp.authEmail) {
+          return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+        }
+        await signInWithEmailAndPassword(auth, lookedUp.authEmail, password);
+        await refreshAuthStatus();
+        return { ok: true };
       }
 
-      const authEmail = String(lookupSnap.data()?.authEmail || '');
-      if (!authEmail) {
-        return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+      if (resolved.kind === 'handle_email') {
+        if (resolved.isVersionedAuthEmail) {
+          try {
+            await signInWithEmailAndPassword(auth, resolved.email, password);
+            await refreshAuthStatus();
+            return { ok: true };
+          } catch (directErr: any) {
+            const directCode = directErr?.code || '';
+            if (directCode !== 'auth/user-not-found' && directCode !== 'auth/invalid-credential') {
+              throw directErr;
+            }
+          }
+        }
+
+        const lookedUp = await resolveLookupAuthEmail(resolved.handle);
+        if (lookedUp.inactive) {
+          return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
+        }
+        const targetEmail = lookedUp.authEmail || resolved.email;
+        await signInWithEmailAndPassword(auth, targetEmail, password);
+        await refreshAuthStatus();
+        return { ok: true };
       }
 
-      await signInWithEmailAndPassword(auth, authEmail, password);
-      return { ok: true };
+      // Standard email login (e.g., admin Gmail or external Firebase Auth email)
+      try {
+        await signInWithEmailAndPassword(auth, resolved.email, password);
+        await refreshAuthStatus();
+        return { ok: true };
+      } catch (emailErr: any) {
+        const emailCode = emailErr?.code || '';
+        if (
+          resolved.fallbackHandle &&
+          (emailCode === 'auth/user-not-found' || emailCode === 'auth/invalid-credential')
+        ) {
+          const lookedUp = await resolveLookupAuthEmail(resolved.fallbackHandle);
+          if (lookedUp.authEmail && !lookedUp.inactive) {
+            await signInWithEmailAndPassword(auth, lookedUp.authEmail, password);
+            await refreshAuthStatus();
+            return { ok: true };
+          }
+        }
+        throw emailErr;
+      }
     } catch (err: any) {
       const code = err?.code || '';
       if (code === 'auth/operation-not-allowed') {
@@ -937,6 +1137,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ok: false,
           code: 'auth/operation-not-allowed',
           error: 'ميزة تسجيل الدخول باسم المستخدم وكلمة المرور (Email/Password) غير مفعلة بعد في إعدادات Firebase.',
+        };
+      }
+      if (
+        code === 'permission-denied' ||
+        String(err?.message || '').includes('Missing or insufficient permissions')
+      ) {
+        setIsFirestoreRulesMissing(true);
+        return {
+          ok: false,
+          error:
+            'تم رفض الوصول إلى قاعدة البيانات: تأكد من نشر قواعد الحماية (Firestore Rules) في لوحة مشروع salesda-6a546.',
         };
       }
       if (
@@ -1600,6 +1811,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         isLoadingAuth,
         isAuthInitialized,
+        isFirestoreMissing,
+        isFirestoreRulesMissing,
         authNotice,
         clearAuthNotice,
         refreshAuthStatus,

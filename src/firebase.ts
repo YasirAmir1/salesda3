@@ -1,10 +1,33 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { getAuth, inMemoryPersistence, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+export {
+  isValidUsernameFormat,
+  normalizeUsernameHandle,
+  resolveLoginIdentifier,
+  toAuthEmail,
+} from './utils/authLogic';
+
+export const firebaseConfig = {
+  apiKey: 'AIzaSyCXq4C0ltyUQaEI608S64WGlWKG7EfMRPI',
+  authDomain: 'salesda-6a546.firebaseapp.com',
+  projectId: 'salesda-6a546',
+  storageBucket: 'salesda-6a546.firebasestorage.app',
+  messagingSenderId: '896068919322',
+  appId: '1:896068919322:web:bde3211fb2a9fd5a6731a3',
+  measurementId: 'G-7XGZGEZQLP',
+};
+
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const FIREBASE_DATABASE_ID =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+  'ai-studio-sda-92587d5c-7b6b-42f8-8afc-6fbccd483d28';
+export const db =
+  FIREBASE_DATABASE_ID === '(default)'
+    ? getFirestore(app)
+    : getFirestore(app, FIREBASE_DATABASE_ID);
 export const auth = getAuth(app);
 
 // Secondary auth instance isolated in memory so Admin creating/updating manager passwords
@@ -14,16 +37,6 @@ const secondaryApp =
   initializeApp(firebaseConfig, 'secondaryAuth');
 export const secondaryAuth = getAuth(secondaryApp);
 void setPersistence(secondaryAuth, inMemoryPersistence);
-
-export function toAuthEmail(username: string, version = 1): string {
-  const clean = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
-  return `${clean}.v${Math.max(1, Math.floor(version))}@sda-auth.local`;
-}
-
-export function isValidUsernameFormat(username: string): boolean {
-  const clean = username.trim().toLowerCase();
-  return clean.length >= 3 && clean.length <= 60 && /^[a-z0-9._-]+$/.test(clean);
-}
 
 export enum OperationType {
   CREATE = 'create',
@@ -77,17 +90,39 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
+export const FIREBASE_PROVIDERS_URL = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/providers`;
+export const FIRESTORE_CONSOLE_URL = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/rules`;
+
+export interface FirestoreConnectionStatus {
+  ok: boolean;
+  authInitialized?: boolean;
+  missingDatabase?: boolean;
+  permissionDenied?: boolean;
+  offline?: boolean;
 }
 
-void testConnection();
+export async function testConnection(): Promise<FirestoreConnectionStatus> {
+  try {
+    const snap = await getDocFromServer(doc(db, 'appMeta', 'auth'));
+    return { ok: true, authInitialized: snap.exists() };
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '');
+    if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+      return { ok: false, permissionDenied: true };
+    }
+    if (
+      (msg.includes('not found') && msg.includes('Database')) ||
+      msg.includes('does not exist')
+    ) {
+      return { ok: false, missingDatabase: true };
+    }
+    if (msg.includes('the client is offline') || code === 'unavailable') {
+      return { ok: false, offline: true };
+    }
+    return { ok: false };
+  }
+}
 
 export async function sha256Hex(input: string): Promise<string> {
   const normalized = input.trim().toLowerCase();

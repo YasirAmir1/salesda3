@@ -36,9 +36,11 @@ export const PrintableCustomerSummaryReport = forwardRef<HTMLDivElement, Props>(
         <div className="h-1 w-full bg-indigo-700 rounded-full mb-2" />
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-indigo-700 text-white flex items-center justify-center font-black text-xs shrink-0">
-              SDA
-            </div>
+            <img
+              src="/assets/aistudio/SDA_d8507cf2.JPG"
+              alt="شعار SDA"
+              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+            />
             <div>
               <div className="text-[9px] font-bold text-indigo-700">
                 منطقة المتابعة والجرد الميداني المركزية (SDA) — تكريت · الأنبار · ديالى

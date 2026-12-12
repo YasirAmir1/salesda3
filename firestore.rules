@@ -26,6 +26,7 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Requires a signed-in Firebase Authentication user (Email/Password mapped from username handle)
     function isAuthenticatedUser() {
       return request.auth != null
         && request.auth.token.email is string
@@ -36,16 +37,23 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    // True once initial setup ("التهيئة الأولية للنظام") has written /appMeta/auth
     function authInitialized() {
       return exists(/databases/$(database)/documents/appMeta/auth);
     }
 
+    // Controlled First-Run Setup Gate:
+    // Only BEFORE /appMeta/auth exists, permits the super_admin handle ("yasser.amer")
+    // mapped to yasser.amer.vN@sda-auth.local or yasser.amer@sda.local to bootstrap
+    // initial accounts and write /admins/{uid} + /appMeta/auth atomically.
+    // Automatically disables itself forever once /appMeta/auth is created.
     function isFirstRunAdminCandidate() {
       return isAuthenticatedUser()
         && !authInitialized()
-        && authEmailLower().matches('^yasser\\.amer\\.v[0-9]+@sda-auth\\.local$');
+        && authEmailLower().matches('^yasser\\.amer(\\.v[0-9]+)?@sda(-auth)?\\.local$');
     }
 
+    // After initial setup, only explicit records in /admins/{uid} grant super_admin privileges.
     function isAdmin() {
       return isAuthenticatedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
@@ -271,11 +279,17 @@ service cloud.firestore {
     }
 
     // ---- Collection Rules ----
+    // 1) /test/connection: Optional single-doc connectivity probe (read-only)
     match /test/{docId} {
       allow get: if docId == 'connection';
       allow list, create, update, delete: if false;
     }
 
+    // 2) /appMeta/{metaId}:
+    //    - "auth" doc is single-get readable so the login screen knows if initial setup ran.
+    //    - "seed" doc is readable by active staff.
+    //    - Writes allowed only for super_admin (or first-run admin candidate creating "auth").
+    //    - Tightening note: once initial setup is done, isFirstRunAdminCandidate() automatically stops matching.
     match /appMeta/{metaId} {
       allow get: if metaId == 'auth' || (isAuthenticatedUser() && isValidId(metaId) && isActiveStaff());
       allow list: if false;
@@ -292,6 +306,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // 3) /authLookup/{username}:
+    //    - Maps a clean username handle (e.g. "yasser.amer") to its Firebase Auth synthetic email.
+    //    - Direct get only (allow list: if false prevents enumerating accounts).
+    //    - Zero passwords stored here; Firebase Auth verifies passwords securely.
+    //    - Only super_admin can create, update, or delete lookup records.
     match /authLookup/{username} {
       allow get: if isValidUsernameId(username);
       allow list: if false;
@@ -310,6 +329,8 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidUsernameId(username) && username != 'yasser.amer';
     }
 
+    // 4) /admins/{adminId}:
+    //    - Explicit super_admin allowlist; self-get or admin-only access.
     match /admins/{adminId} {
       allow get: if isAuthenticatedUser() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin() && existing().uid is string;
@@ -325,6 +346,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid;
     }
 
+    // 5) /users/{userId}:
+    //    - Users can read their own profile; super_admin & sda_manager can list team profiles.
+    //    - Only super_admin can create, delete, or change role/province/active flags.
     match /users/{userId} {
       allow get: if isAuthenticatedUser()
         && isValidId(userId)
@@ -356,6 +380,8 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
     }
 
+    // 6) /categories/{categoryId}:
+    //    - Active staff can read and add categories; only super_admin can edit or delete.
     match /categories/{categoryId} {
       allow get: if isAuthenticatedUser() && isValidId(categoryId) && isActiveStaff();
       allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active == true;
@@ -375,6 +401,8 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(categoryId);
     }
 
+    // 7) /products/{productId}:
+    //    - Active staff can read, create, and update catalog items; only super_admin can delete.
     match /products/{productId} {
       allow get: if isAuthenticatedUser() && isValidId(productId) && isActiveStaff();
       allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active is bool;
@@ -403,6 +431,10 @@ service cloud.firestore {
         );
       allow delete: if isAdmin() && isValidId(productId);
     }
+
+    // 8) /visits/{visitId}:
+    //    - super_admin & sda_manager have full read/write across provinces.
+    //    - Branch sales_manager is strictly isolated to their own province or authored visits.
 
     match /visits/{visitId} {
       allow get: if isAuthenticatedUser()
@@ -457,6 +489,9 @@ service cloud.firestore {
         && (isAdmin() || existing().authorUid == request.auth.uid || existing().province == userProvince());
     }
 
+    // 9) /fieldReports/{reportId}:
+    //    - super_admin & sda_manager have full access across provinces.
+    //    - Branch sales_manager is strictly isolated to their own province or authored reports.
     match /fieldReports/{reportId} {
       allow get: if isAuthenticatedUser()
         && isValidId(reportId)

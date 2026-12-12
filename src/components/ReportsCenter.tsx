@@ -425,9 +425,11 @@ export const ReportsCenter: React.FC<Props> = ({ initialCustomerName }) => {
                     <div className="h-1.5 w-full bg-indigo-700 rounded-full mb-3" />
                     <div className="flex items-center justify-between text-xs tabular-nums">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-lg bg-indigo-700 text-white flex items-center justify-center font-black text-sm">
-                          SDA
-                        </div>
+                        <img
+                          src="/assets/aistudio/SDA_d8507cf2.JPG"
+                          alt="شعار SDA"
+                          className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
                         <div>
                           <div className="font-black text-slate-900">منطقة المتابعة والجرد الميداني SDA</div>
                           <div className="text-[11px] text-slate-500">تغطية المحافظات: تكريت · الأنبار · ديالى</div>

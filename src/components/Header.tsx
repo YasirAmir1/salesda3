@@ -69,9 +69,11 @@ export const Header: React.FC<Props> = ({ activeTab, setActiveTab }) => {
           <div className="flex items-center justify-between gap-2 lg:gap-3 h-[52px] md:h-16 min-w-0">
             {/* Zone 1: Brand wordmark with SDA tag */}
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-black text-xs sm:text-sm shadow-xs shrink-0">
-                SDA
-              </div>
+              <img
+                src="/assets/aistudio/SDA_d8507cf2.JPG"
+                alt="شعار SDA"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover shadow-xs border border-slate-200 shrink-0"
+              />
               <button
                 type="button"
                 onClick={() => setActiveTab('dashboard')}

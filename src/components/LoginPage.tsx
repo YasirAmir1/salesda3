@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  Check,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -10,14 +12,27 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import firebaseConfig from '../../firebase-applet-config.json';
+import firestoreRulesText from '../../firestore.rules?raw';
+import {
+  FIREBASE_DATABASE_ID,
+  FIREBASE_PROJECT_ID,
+  FIREBASE_PROVIDERS_URL,
+  FIRESTORE_CONSOLE_URL,
+} from '../firebase';
 import { useApp } from '../context/AppContext';
 import { INITIAL_USERS } from '../data/mockData';
 
-const FIREBASE_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
-
 export const LoginPage: React.FC = () => {
-  const { isAuthInitialized, authNotice, clearAuthNotice, login, bootstrapAuth } = useApp();
+  const {
+    isAuthInitialized,
+    isFirestoreMissing,
+    isFirestoreRulesMissing,
+    authNotice,
+    clearAuthNotice,
+    refreshAuthStatus,
+    login,
+    bootstrapAuth,
+  } = useApp();
 
   // Standard Login state
   const [username, setUsername] = useState('');
@@ -37,6 +52,43 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsProviderEnable, setNeedsProviderEnable] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
+  const [showRulesBox, setShowRulesBox] = useState(false);
+
+  const handleCopyRules = async () => {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(firestoreRulesText);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = firestoreRulesText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedRules(true);
+      setTimeout(() => setCopiedRules(false), 2500);
+    } else {
+      setShowRulesBox((prev) => !prev);
+    }
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,9 +153,11 @@ export const LoginPage: React.FC = () => {
         <div className="lg:col-span-5 bg-indigo-700 text-white rounded-2xl p-5 sm:p-7 flex flex-col justify-between shadow-lg">
           <div className="space-y-3 sm:space-y-4">
             <div className="inline-flex items-center gap-2.5">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center font-black text-sm sm:text-base shrink-0">
-                SDA
-              </div>
+              <img
+                src="/assets/aistudio/SDA_d8507cf2.JPG"
+                alt="شعار SDA"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-white/30 shadow-sm shrink-0"
+              />
               <div>
                 <div className="text-sm sm:text-base font-black tracking-tight">
                   منطقة زيارات وجرد SDA
@@ -135,6 +189,77 @@ export const LoginPage: React.FC = () => {
 
         {/* Auth Panel */}
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-8 flex flex-col justify-center">
+          {(isFirestoreMissing || isFirestoreRulesMissing) && (
+            <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+              <div className="font-black flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  {isFirestoreRulesMissing
+                    ? `مطلوب نشر قواعد الحماية (Firestore Rules) في مشروع (${FIREBASE_PROJECT_ID})`
+                    : `قاعدة بيانات Firestore غير مهيأة بعد في مشروع (${FIREBASE_PROJECT_ID})`}
+                </span>
+              </div>
+              <p className="leading-relaxed">
+                {isFirestoreRulesMissing
+                  ? <>قاعدة البيانات <strong dir="ltr">{FIREBASE_DATABASE_ID}</strong> متصلة لكن قواعد الحماية ترفض الوصول حالياً. افتح تبويب Rules في Firestore، الصق قواعد الحماية واضغط Publish، وتأكد أيضاً من تفعيل Email/Password.</>
+                  : <>افتح لوحة Firestore في مشروعك لقاعدة البيانات <strong dir="ltr">{FIREBASE_DATABASE_ID}</strong> وانشر قواعد الحماية، ثم فعّل دخول <strong dir="ltr">Email/Password</strong>.</>}
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyRules()}
+                  className="inline-flex items-center gap-1.5 font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+                >
+                  {copiedRules ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>تم نسخ قواعد الحماية</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>نسخ قواعد الحماية (Rules)</span>
+                    </>
+                  )}
+                </button>
+                <a
+                  href={FIRESTORE_CONSOLE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-bold text-indigo-700 hover:text-indigo-900 underline"
+                >
+                  <span>فتح Firestore في Firebase</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <a
+                  href={FIREBASE_PROVIDERS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-bold text-indigo-700 hover:text-indigo-900 underline"
+                >
+                  <span>تفعيل Email/Password</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void refreshAuthStatus()}
+                  className="font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                >
+                  إعادة فحص الاتصال
+                </button>
+              </div>
+              {showRulesBox && (
+                <textarea
+                  readOnly
+                  dir="ltr"
+                  value={firestoreRulesText}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full h-36 p-2.5 text-[11px] font-mono bg-white border border-amber-300 rounded-lg text-slate-800 focus:outline-hidden"
+                />
+              )}
+            </div>
+          )}
+
           {!isAuthInitialized ? (
             <form onSubmit={handleBootstrapSubmit} className="space-y-4">
               <div className="border-b border-slate-100 pb-3.5">
@@ -282,7 +407,7 @@ export const LoginPage: React.FC = () => {
               <div className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    اسم المستخدم
+                    اسم المستخدم أو البريد الإلكتروني
                   </label>
                   <div className="relative">
                     <input

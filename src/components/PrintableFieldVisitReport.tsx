@@ -69,9 +69,11 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
               <div className="h-1 w-full bg-indigo-700 rounded-full mb-1.5" />
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-700 text-white flex items-center justify-center font-black text-xs shrink-0">
-                    SDA
-                  </div>
+                  <img
+                    src="/assets/aistudio/SDA_d8507cf2.JPG"
+                    alt="شعار SDA"
+                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
                   <div>
                     <div className="text-[9.5px] font-bold text-indigo-700 leading-tight">
                       تقارير المتابعة والزيارات الميدانية في منطقة (SDA)
@@ -133,9 +135,11 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     }
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-700 text-white flex items-center justify-center font-black text-xs shrink-0">
-                        SDA
-                      </div>
+                      <img
+                        src="/assets/aistudio/SDA_d8507cf2.JPG"
+                        alt="شعار SDA"
+                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
                       <div className="min-w-0">
                         <div className="text-[9.5px] font-bold text-indigo-700 leading-tight">
                           تقارير المتابعة والزيارات الميدانية في منطقة (SDA)
