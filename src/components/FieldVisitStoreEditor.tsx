@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Download,
+  Eye,
   Lightbulb,
   Package,
   Plus,
@@ -18,6 +20,7 @@ import {
 import type {
   FieldVisitMatrixRow,
   FieldVisitPhoto,
+  FieldVisitReport,
   FieldVisitStoreColumn,
   MatrixCellStatus,
   Product,
@@ -32,6 +35,8 @@ import {
   MATRIX_STATUS_ORDER,
 } from '../utils/fieldVisitLogic';
 import { formatNumber, formatWeight } from '../utils/formatters';
+import { PrintableFieldVisitReport } from './PrintableFieldVisitReport';
+import { exportElementToA4Pdf } from '../utils/pdfExport';
 
 const STORE_TYPES: StoreType[] = ['جملة', 'مفرد', 'مول'];
 
@@ -126,6 +131,9 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   const storePhotos = Array.isArray(store.photos) ? store.photos.slice(0, 5) : [];
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  const [showStorePreviewModal, setShowStorePreviewModal] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const storePreviewRef = useRef<HTMLDivElement | null>(null);
 
   const handleUploadStorePhotos = async (files: FileList | null, targetSlotIdx?: number) => {
     const selected = Array.from(files || []);
@@ -384,9 +392,9 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-2.5 sm:space-y-5">
+    <div className="space-y-2 sm:space-y-4">
       {/* Banner identifying this store's standalone report */}
-      <div className="bg-slate-900 text-white rounded-2xl p-2.5 sm:p-4 flex items-center justify-between gap-2">
+      <div className="bg-slate-900 text-white rounded-2xl p-2 sm:p-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs sm:text-sm shrink-0 tabular-nums">
             #{formatNumber(storeIndex + 1, 0)}
@@ -399,19 +407,30 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onRemoveStore(store.id)}
-          className="min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold bg-rose-500/20 hover:bg-rose-600 text-rose-100 border border-rose-400/40 rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors"
-        >
-          <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          <span>حذف</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowStorePreviewModal(true)}
+            className="min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors shadow-xs"
+          >
+            <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>معاينة التقرير</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onRemoveStore(store.id)}
+            className="min-h-[34px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold bg-rose-500/20 hover:bg-rose-600 text-rose-100 border border-rose-400/40 rounded-xl flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>حذف</span>
+          </button>
+        </div>
       </div>
 
       {/* 1. بيانات المحل وتاريخ الزيارة */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 shadow-xs space-y-2.5 sm:space-y-4">
-        <div className="flex items-center gap-2 pb-2 sm:pb-2.5 border-b border-slate-100">
+      <section className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-4 shadow-xs space-y-2 sm:space-y-3">
+        <div className="flex items-center gap-2 pb-1.5 sm:pb-2.5 border-b border-slate-100">
           <Store className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 shrink-0" />
           <div>
             <h4 className="text-xs sm:text-base font-black text-slate-900">
@@ -1458,6 +1477,86 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
           })}
         </div>
       </section>
+
+      {/* Store Single Preview Modal */}
+      {showStorePreviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full my-6 max-h-[92dvh] flex flex-col text-right overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50">
+              <div>
+                <h3 className="font-black text-base text-slate-900">
+                  معاينة تقرير المحل: {store.storeName}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  تاريخ الزيارة: {store.visitDate || reportDate} · نوع المحل: {store.storeType || 'مفرد'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={async () => {
+                    if (!storePreviewRef.current) return;
+                    setIsExportingPdf(true);
+                    try {
+                      await exportElementToA4Pdf(storePreviewRef.current, {
+                        filename: `تقرير_محل_${store.storeName.replace(/\s+/g, '_')}_${store.visitDate || reportDate}.pdf`,
+                        orientation: 'portrait',
+                        fitSinglePage: false,
+                        pageSelector: '[data-store-report-page="true"]',
+                      });
+                    } catch (err: any) {
+                      alert(err?.message || 'تعذر تصدير PDF');
+                    } finally {
+                      setIsExportingPdf(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isExportingPdf ? 'جاري تصدير PDF...' : 'تحميل PDF (A4)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowStorePreviewModal(false)}
+                  aria-label="إغلاق معاينة التقرير"
+                  className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 sm:p-6 overflow-y-auto bg-slate-100">
+              <div className="flex justify-center">
+                <PrintableFieldVisitReport
+                  ref={storePreviewRef}
+                  report={{
+                    id: `store-preview-${store.id}`,
+                    title: 'تقرير الجولة الميدانية',
+                    province: 'تكريت',
+                    routeName: '',
+                    date: store.visitDate || reportDate,
+                    authorId: '',
+                    authorName: 'مدير المبيعات',
+                    reportedStoreCount: 1,
+                    useAutoStoreCount: false,
+                    activities: [],
+                    threats: [],
+                    recommendations: [],
+                    stores: [store],
+                    matrixRows,
+                    matrixCells,
+                    photos: [],
+                    createdAt: new Date().toISOString() as any,
+                    updatedAt: new Date().toISOString() as any,
+                  }}
+                  mode="preview"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

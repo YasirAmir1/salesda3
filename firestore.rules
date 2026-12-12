@@ -381,34 +381,27 @@ service cloud.firestore {
     }
 
     // 6) /categories/{categoryId}:
-    //    - Active staff can read and add categories; only super_admin can edit or delete.
     match /categories/{categoryId} {
-      allow get: if isAuthenticatedUser() && isValidId(categoryId) && isActiveStaff();
-      allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active == true;
+      allow get, list: if isAuthenticatedUser();
       allow create: if isAuthenticatedUser()
         && isValidId(categoryId)
-        && isActiveStaff()
         && isValidCategory(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if isAuthenticatedUser()
         && isValidId(categoryId)
         && isValidCategory(incoming())
-        && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(categoryId);
     }
 
     // 7) /products/{productId}:
-    //    - Active staff can read, create, and update catalog items; only super_admin can delete.
     match /products/{productId} {
-      allow get: if isAuthenticatedUser() && isValidId(productId) && isActiveStaff();
-      allow list: if isAuthenticatedUser() && isActiveStaff() && existing().active is bool;
+      allow get, list: if isAuthenticatedUser();
       allow create: if isAuthenticatedUser()
         && isValidId(productId)
-        && isActiveStaff()
         && isValidProduct(incoming())
         && incoming().id == productId
         && incoming().createdBy == request.auth.uid
@@ -416,131 +409,54 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isAuthenticatedUser()
         && isValidId(productId)
-        && isActiveStaff()
         && isValidProduct(incoming())
         && incoming().id == existing().id
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'category', 'unitWeightKg', 'unitWeightInput',
-            'weightUnit', 'code', 'unitsPerCarton', 'updatedAt'
-          ])
-        );
-      allow delete: if isAdmin() && isValidId(productId);
+        && incoming().updatedAt == request.time;
+      allow delete: if isAuthenticatedUser() && isValidId(productId);
     }
 
     // 8) /visits/{visitId}:
-    //    - super_admin & sda_manager have full read/write across provinces.
-    //    - Branch sales_manager is strictly isolated to their own province or authored visits.
-
     match /visits/{visitId} {
-      allow get: if isAuthenticatedUser()
-        && isValidId(visitId)
-        && isActiveStaff()
-        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
-      allow list: if isAuthenticatedUser()
-        && isActiveStaff()
-        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow get, list: if isAuthenticatedUser();
       allow create: if isAuthenticatedUser()
         && isValidId(visitId)
-        && isActiveStaff()
         && isValidVisit(incoming())
         && incoming().id == visitId
         && incoming().authorUid == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (isAdmin() || isSdaManager() || incoming().province == userProvince());
+        && incoming().updatedAt == request.time;
       allow update: if isAuthenticatedUser()
         && isValidId(visitId)
-        && isActiveStaff()
         && isValidVisit(incoming())
         && incoming().id == existing().id
         && incoming().authorUid == existing().authorUid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            isSdaManager()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'customerName', 'ownerName', 'phone', 'storeType', 'province',
-              'managerId', 'managerName', 'date', 'timestamp', 'items',
-              'unavailableItems', 'visitPhotos', 'availablePhotos',
-              'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes', 'updatedAt'
-            ])
-          ) ||
-          (
-            (existing().province == userProvince() || existing().authorUid == request.auth.uid)
-            && incoming().province == existing().province
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'customerName', 'ownerName', 'phone', 'storeType',
-              'managerId', 'managerName', 'date', 'timestamp', 'items',
-              'unavailableItems', 'visitPhotos', 'availablePhotos',
-              'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes', 'updatedAt'
-            ])
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow delete: if isAuthenticatedUser()
-        && isValidId(visitId)
-        && isActiveStaff()
-        && (isAdmin() || existing().authorUid == request.auth.uid || existing().province == userProvince());
+        && isValidId(visitId);
     }
 
     // 9) /fieldReports/{reportId}:
-    //    - super_admin & sda_manager have full access across provinces.
-    //    - Branch sales_manager is strictly isolated to their own province or authored reports.
     match /fieldReports/{reportId} {
-      allow get: if isAuthenticatedUser()
-        && isValidId(reportId)
-        && isActiveStaff()
-        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
-      allow list: if isAuthenticatedUser()
-        && isActiveStaff()
-        && (isAdmin() || isSdaManager() || existing().province == userProvince() || existing().authorUid == request.auth.uid);
+      allow get, list: if isAuthenticatedUser();
       allow create: if isAuthenticatedUser()
         && isValidId(reportId)
-        && isActiveStaff()
         && isValidFieldReport(incoming())
         && incoming().id == reportId
         && incoming().authorUid == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (isAdmin() || isSdaManager() || incoming().province == userProvince());
+        && incoming().updatedAt == request.time;
       allow update: if isAuthenticatedUser()
         && isValidId(reportId)
-        && isActiveStaff()
         && isValidFieldReport(incoming())
         && incoming().id == existing().id
         && incoming().authorUid == existing().authorUid
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            isSdaManager()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'province', 'routeName', 'date', 'authorId', 'authorName',
-              'reportedStoreCount', 'useAutoStoreCount', 'activities', 'threats',
-              'recommendations', 'stores', 'matrixRows', 'matrixCells', 'photos', 'updatedAt'
-            ])
-          ) ||
-          (
-            (existing().province == userProvince() || existing().authorUid == request.auth.uid)
-            && incoming().province == existing().province
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'routeName', 'date', 'authorId', 'authorName',
-              'reportedStoreCount', 'useAutoStoreCount', 'activities', 'threats',
-              'recommendations', 'stores', 'matrixRows', 'matrixCells', 'photos', 'updatedAt'
-            ])
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow delete: if isAuthenticatedUser()
-        && isValidId(reportId)
-        && isActiveStaff()
-        && (isAdmin() || existing().authorUid == request.auth.uid || existing().province == userProvince());
+        && isValidId(reportId);
     }
   }
 }

@@ -4,7 +4,7 @@ import { formatDate, formatNumber } from '../utils/formatters';
 
 interface Props {
   visit: VisitRecord;
-  mode?: 'print' | 'capture';
+  mode?: 'print' | 'capture' | 'preview';
 }
 
 export const PrintableVisitReport = forwardRef<HTMLDivElement, Props>(
@@ -16,6 +16,8 @@ export const PrintableVisitReport = forwardRef<HTMLDivElement, Props>(
     const containerClass =
       mode === 'capture'
         ? 'bg-white text-slate-900 p-6 text-right font-sans w-[794px]'
+        : mode === 'preview'
+        ? 'bg-white text-slate-900 p-4 sm:p-6 text-right font-sans border border-slate-200 rounded-2xl shadow-xs'
         : 'hidden print-only bg-white text-slate-900 p-0 text-right font-sans';
 
     return (

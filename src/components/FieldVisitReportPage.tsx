@@ -491,9 +491,9 @@ export const FieldVisitReportPage: React.FC = () => {
 
   return (
     <>
-      <div className="no-print space-y-3 sm:space-y-6 overflow-x-clip" dir="rtl">
+      <div className="no-print space-y-2 sm:space-y-5 overflow-x-clip" dir="rtl">
         {/* Top Action Bar & Saved Reports Selector */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 shadow-xs space-y-2.5 sm:space-y-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-4 shadow-xs space-y-2 sm:space-y-3">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-indigo-700 text-[11px] sm:text-xs font-bold mb-0.5 sm:mb-1">
@@ -685,7 +685,7 @@ export const FieldVisitReportPage: React.FC = () => {
 
         {/* 4 Top KPI Summary Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 tabular-nums">
-          <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl p-2 sm:p-3.5 shadow-xs">
             <div className="text-[11px] sm:text-xs font-bold text-slate-500">إجمالي المحلات المزورة</div>
             <div className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5 sm:mt-1">
               {formatNumber(kpis.storesVisitedCount, 0)}
@@ -695,7 +695,7 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-indigo-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+          <div className="bg-white border border-indigo-200 rounded-2xl p-2 sm:p-3.5 shadow-xs">
             <div className="text-[11px] sm:text-xs font-bold text-indigo-700">الطلبات / الفواتير</div>
             <div className="text-xl sm:text-2xl font-black text-indigo-950 mt-0.5 sm:mt-1">
               {formatNumber(kpis.ordersOrInvoicesCount, 0)}
@@ -709,7 +709,7 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-emerald-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+          <div className="bg-white border border-emerald-200 rounded-2xl p-2 sm:p-3.5 shadow-xs">
             <div className="text-[11px] sm:text-xs font-bold text-emerald-700">الزبائن المعاد تفعيلهم</div>
             <div className="text-xl sm:text-2xl font-black text-emerald-950 mt-0.5 sm:mt-1">
               {formatNumber(kpis.reactivatedCount, 0)}
@@ -719,7 +719,7 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-amber-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+          <div className="bg-white border border-amber-200 rounded-2xl p-2 sm:p-3.5 shadow-xs">
             <div className="text-[11px] sm:text-xs font-bold text-amber-800">ملاحظات / منافسة</div>
             <div className="text-xl sm:text-2xl font-black text-amber-950 mt-0.5 sm:mt-1">
               {formatNumber(kpis.issuesOrCompetitionCount, 0)}
@@ -735,8 +735,8 @@ export const FieldVisitReportPage: React.FC = () => {
         </div>
 
         {/* Section 1: Report Header & Route Info */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-5 shadow-xs space-y-2.5 sm:space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-2 sm:pb-3">
+        <section className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-4 shadow-xs space-y-2 sm:space-y-3">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-1.5 sm:pb-2.5">
             <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 shrink-0" />
             <h2 className="text-sm sm:text-base font-black text-slate-900">
               1. بيانات رأس التقرير والمسار الميداني

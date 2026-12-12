@@ -146,32 +146,32 @@ export const LoginPage: React.FC = () => {
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-slate-50 flex flex-col justify-center py-4 sm:py-8 px-3 sm:px-6 lg:px-8"
+      className="min-h-screen bg-slate-50 flex flex-col justify-center py-2 sm:py-8 px-2.5 sm:px-6 lg:px-8"
     >
-      <div className="max-w-4xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
+      <div className="max-w-4xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-6 items-stretch">
         {/* Identity Panel */}
-        <div className="lg:col-span-5 bg-indigo-700 text-white rounded-2xl p-5 sm:p-7 flex flex-col justify-between shadow-lg">
-          <div className="space-y-3 sm:space-y-4">
-            <div className="inline-flex items-center gap-2.5">
+        <div className="lg:col-span-5 bg-indigo-700 text-white rounded-2xl p-4 sm:p-7 flex flex-col justify-between shadow-lg">
+          <div className="space-y-2 sm:space-y-4">
+            <div className="flex items-center gap-2.5">
               <img
                 src="/assets/aistudio/SDA_d8507cf2.JPG"
                 alt="شعار SDA"
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-white/30 shadow-sm shrink-0"
+                className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border border-white/30 shadow-sm shrink-0"
               />
-              <div>
-                <div className="text-sm sm:text-base font-black tracking-tight">
+              <div className="min-w-0">
+                <div className="text-xs sm:text-base font-black tracking-tight truncate">
                   منطقة زيارات وجرد SDA
                 </div>
-                <div className="text-[11px] sm:text-xs text-indigo-100">تكريت · الأنبار · ديالى</div>
+                <div className="text-[10px] sm:text-xs text-indigo-100 truncate">تكريت · الأنبار · ديالى</div>
               </div>
             </div>
 
-            <div className="pt-1 sm:pt-2 space-y-1.5 sm:space-y-2">
-              <h1 className="text-lg sm:text-xl font-black leading-snug">
-                نظام متابعة المبيعات الميدانية وتقارير الأفرع
+            <div className="space-y-1">
+              <h1 className="text-base sm:text-xl font-black leading-snug">
+                نظام متابعة المبيعات الميدانية
               </h1>
-              <p className="text-xs text-indigo-100 leading-relaxed">
-                بوابة الدخول لإدارة التطبيق ومدراء المبيعات في المحافظات الثلاث (تكريت، ديالى، الأنبار) باستخدام اسم المستخدم وكلمة المرور المعتمدة من الإدارة، مع مزامنة سحابية فورية عبر جميع الأجهزة.
+              <p className="text-[11px] sm:text-xs text-indigo-100/90 leading-relaxed">
+                بوابة دخول آمنة لإدارة التقارير والجرد الميداني لمدراء المبيعات في المحافظات الثلاث مع مزامنة سحابية فورية.
               </p>
             </div>
           </div>
@@ -182,13 +182,13 @@ export const LoginPage: React.FC = () => {
               <span>منطقة المتابعة والجرد الميداني الآمنة</span>
             </div>
             <p className="text-[11px] text-indigo-100/90 leading-relaxed">
-              يرجى إدخال اسم المستخدم وكلمة المرور المحفوظة من قبل مدير التطبيق للمتابعة.
+              يرجى إدخال بيانات الدخول المعتمدة للمتابعة.
             </p>
           </div>
         </div>
 
         {/* Auth Panel */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-8 flex flex-col justify-center">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-8 flex flex-col justify-center">
           {(isFirestoreMissing || isFirestoreRulesMissing) && (
             <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
               <div className="font-black flex items-center gap-1.5">
@@ -261,31 +261,31 @@ export const LoginPage: React.FC = () => {
           )}
 
           {!isAuthInitialized ? (
-            <form onSubmit={handleBootstrapSubmit} className="space-y-4">
-              <div className="border-b border-slate-100 pb-3.5">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 mb-1">
+            <form onSubmit={handleBootstrapSubmit} className="space-y-3">
+              <div className="border-b border-slate-100 pb-2.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 mb-0.5">
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>التهيئة الأولى للنظام</span>
                 </div>
-                <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                <h2 className="text-base sm:text-xl font-black text-slate-900">
                   تعيين كلمات المرور الأولية لحسابات SDA
                 </h2>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  أدخل كلمة مرور (6 أحرف أو أرقام على الأقل) لكل حساب أدناه ليتم حفظها سحابياً، ويمكنك تعديلها أو إضافة مدراء جدد لاحقاً من لوحة الحسابات.
+                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  أدخل كلمة مرور (6 أحرف فأكثر) لكل حساب أدناه لحفظها سحابياً وبدء العمل فوراً.
                 </p>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {INITIAL_USERS.map((u) => {
                   const isVisible = Boolean(showBootstrapPasswords[u.id]);
                   return (
                     <div
                       key={u.id}
-                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      className="p-2 sm:p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2.5"
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-xs text-slate-900">{u.name}</div>
-                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <div className="text-[10px] sm:text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
                           <span>{roleBadgeLabel(u.role, u.province)}</span>
                           <span>·</span>
                           <span dir="ltr" className="font-mono font-bold text-indigo-700">
@@ -309,7 +309,7 @@ export const LoginPage: React.FC = () => {
                           }
                           placeholder="كلمة مرور (٦ أحرف+)"
                           aria-label={`كلمة مرور ${u.name}`}
-                          className="w-full min-h-[40px] px-3 pl-9 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono placeholder:font-sans placeholder:text-right placeholder:[direction:rtl] focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
+                          className="w-full min-h-[38px] sm:min-h-[40px] px-3 pl-9 py-1 bg-white border border-slate-300 rounded-xl text-xs font-mono placeholder:font-sans placeholder:text-right placeholder:[direction:rtl] focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
                         />
                         <button
                           type="button"
@@ -333,7 +333,7 @@ export const LoginPage: React.FC = () => {
               {errorMsg && (
                 <div
                   role="alert"
-                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-start gap-2"
+                  className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-start gap-2"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
@@ -341,11 +341,10 @@ export const LoginPage: React.FC = () => {
               )}
 
               {needsProviderEnable && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
-                  <div className="font-black">خطوة مطلوبة مرة واحدة في لوحة Firebase:</div>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+                  <div className="font-black">خطوة مطلوبة في لوحة Firebase:</div>
                   <p className="leading-relaxed">
-                    افتح صفحة طرق تسجيل الدخول في مشروع Firebase، ثم فعّل خيار{' '}
-                    <strong dir="ltr">Email/Password</strong> واضغط حفظ، ثم أعد الضغط على زر الاعتماد أدناه.
+                    فعّل خيار <strong dir="ltr">Email/Password</strong> في إعدادات Sign-in method ثم أعد المحاولة.
                   </p>
                   <a
                     href={FIREBASE_PROVIDERS_URL}
@@ -353,7 +352,7 @@ export const LoginPage: React.FC = () => {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 font-bold text-indigo-700 hover:text-indigo-900 underline"
                   >
-                    <span>فتح إعدادات Sign-in method في Firebase</span>
+                    <span>فتح إعدادات Firebase</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -362,11 +361,11 @@ export const LoginPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-black shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] sm:min-h-[48px] py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>
-                  {submitting ? 'جاري حفظ كلمات المرور...' : 'اعتماد كلمات المرور والدخول كمدير التطبيق'}
+                  {submitting ? 'جاري الحفظ...' : 'اعتماد كلمات المرور والدخول'}
                 </span>
               </button>
             </form>
