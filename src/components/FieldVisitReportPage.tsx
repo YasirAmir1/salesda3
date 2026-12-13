@@ -508,22 +508,13 @@ export const FieldVisitReportPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Action Buttons (CSV and WhatsApp buttons removed) */}
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleStartNewReport}
-                className="min-h-[38px] sm:min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>تقرير جديد</span>
-              </button>
-
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
-                className="min-h-[38px] sm:min-h-[44px] flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 sm:flex-initial min-h-[38px] sm:min-h-[42px] flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>
@@ -537,14 +528,24 @@ export const FieldVisitReportPage: React.FC = () => {
 
               <button
                 type="button"
+                onClick={handleStartNewReport}
+                className="min-h-[38px] sm:min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>تقرير جديد</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setPreviewScope('all');
                   setIsPreviewOpen(true);
                 }}
-                className="min-h-[38px] sm:min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>معاينة التقرير</span>
+                <span className="hidden sm:inline">معاينة التقرير كامل</span>
+                <span className="sm:hidden">معاينة</span>
               </button>
 
               <button
@@ -559,7 +560,7 @@ export const FieldVisitReportPage: React.FC = () => {
                     ? `معاينة وحفظ تقرير: ${activeStore.storeName}`
                     : 'أضف محلاً أولاً للمعاينة'
                 }
-                className="min-h-[38px] sm:min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-violet-700 hover:bg-violet-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden sm:flex min-h-[38px] sm:min-h-[42px] items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-violet-700 hover:bg-violet-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>معاينة التقرير الحالي</span>
@@ -569,39 +570,39 @@ export const FieldVisitReportPage: React.FC = () => {
                 type="button"
                 onClick={handleExportExcel}
                 disabled={isExportingExcel}
-                className="col-span-2 sm:col-span-1 min-h-[38px] sm:min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-[42px] flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{isExportingExcel ? 'جاري التصدير...' : 'تصدير Excel'}</span>
+                <span>{isExportingExcel ? 'جاري التصدير...' : 'Excel'}</span>
               </button>
             </div>
           </div>
 
-          {/* Saved Reports Switcher - Individual Buttons */}
-          <div className="pt-2 sm:pt-3 border-t border-slate-100 space-y-2">
+          {/* Saved Reports Switcher - Horizontal Scroll on Mobile */}
+          <div className="pt-2 sm:pt-3 border-t border-slate-100 space-y-1.5 sm:space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-600">
               <FolderOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600" />
               <span>التقارير المحفوظة ({formatNumber(scopedFieldReports.length, 0)}):</span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 max-w-full sm:flex-wrap">
               <button
                 type="button"
                 onClick={handleStartNewReport}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`shrink-0 min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                   selectedReportId === null
                     ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                     : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200'
                 }`}
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>مسودة تقرير جديد</span>
+                <span>مسودة جديدة</span>
               </button>
               {scopedFieldReports.map((rep) => {
                 const isSelected = selectedReportId === rep.id;
                 return (
                   <div
                     key={rep.id}
-                    className={`inline-flex items-center rounded-xl border text-xs font-bold transition-all overflow-hidden ${
+                    className={`shrink-0 inline-flex items-center rounded-xl border text-[11px] sm:text-xs font-bold transition-all overflow-hidden ${
                       isSelected
                         ? 'border-indigo-600 shadow-xs'
                         : 'border-slate-300'
@@ -610,7 +611,7 @@ export const FieldVisitReportPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleLoadSavedReport(rep.id)}
-                      className={`min-h-[36px] px-3 py-1.5 cursor-pointer flex items-center gap-2 tabular-nums transition-colors ${
+                      className={`min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 cursor-pointer flex items-center gap-1.5 tabular-nums transition-colors ${
                         isSelected
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
@@ -620,7 +621,7 @@ export const FieldVisitReportPage: React.FC = () => {
                       <span>·</span>
                       <span className="font-black">{rep.province}</span>
                       <span>·</span>
-                      <span className="truncate max-w-[150px] sm:max-w-[200px]">{rep.title}</span>
+                      <span className="truncate max-w-[120px] sm:max-w-[200px]">{rep.title}</span>
                     </button>
                     {currentUser?.role === 'super_admin' && (
                       <button
@@ -631,7 +632,7 @@ export const FieldVisitReportPage: React.FC = () => {
                         }}
                         title="مسح هذا التقرير (صلاحية الأدمن)"
                         aria-label={`مسح التقرير ${rep.title}`}
-                        className={`min-h-[36px] px-2 flex items-center justify-center cursor-pointer transition-colors border-r ${
+                        className={`min-h-[34px] sm:min-h-[36px] px-2 flex items-center justify-center cursor-pointer transition-colors border-r ${
                           isSelected
                             ? 'bg-indigo-700 hover:bg-rose-600 text-rose-200 hover:text-white border-indigo-500'
                             : 'bg-slate-100 hover:bg-rose-600 text-rose-600 hover:text-white border-slate-200'
@@ -973,9 +974,9 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Store Tabs — wrapped grid on mobile so there is ZERO horizontal scrolling */}
+          {/* Store Tabs — sleek horizontal scroll on mobile */}
           {draft.stores.length > 0 ? (
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 max-w-full sm:flex-wrap">
               {draft.stores.map((storeItem, idx) => {
                 const isSelected = activeStore?.id === storeItem.id;
                 const availCount = storeItem.availableItems?.length || 0;
@@ -985,15 +986,15 @@ export const FieldVisitReportPage: React.FC = () => {
                     key={storeItem.id}
                     type="button"
                     onClick={() => setActiveStoreId(storeItem.id)}
-                    className={`min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black min-w-0 transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
+                    className={`shrink-0 min-h-[36px] sm:min-h-[42px] px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
                       isSelected
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    <div className="flex items-center gap-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
                       <span className="tabular-nums opacity-80 shrink-0">#{formatNumber(idx + 1, 0)}</span>
-                      <span className="truncate">{storeItem.storeName}</span>
+                      <span className="truncate max-w-[140px] sm:max-w-none">{storeItem.storeName}</span>
                     </div>
                     {(availCount > 0 || unavailCount > 0) && (
                       <span

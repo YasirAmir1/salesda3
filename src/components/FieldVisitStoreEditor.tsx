@@ -133,6 +133,7 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
   const [showStorePreviewModal, setShowStorePreviewModal] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [mobileNarrativeTab, setMobileNarrativeTab] = useState<'activities' | 'threats' | 'recommendations'>('activities');
   const storePreviewRef = useRef<HTMLDivElement | null>(null);
 
   const handleUploadStorePhotos = async (files: FileList | null, targetSlotIdx?: number) => {
@@ -572,223 +573,286 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
       </section>
 
       {/* 2. المحاور الثلاثة الخاصة بهذا المحل فقط */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-4">
-        {/* Card 1: ملخص النشاطات وأبرز الإنجازات */}
-        <div className="bg-white border border-emerald-200 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 border-b border-emerald-100 pb-1.5 sm:pb-2.5">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900">
-                ملخص النشاطات وأبرز الإنجازات
-              </h4>
-              <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
-            </div>
+      <section className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-4 shadow-xs space-y-2.5 sm:space-y-3">
+        <div className="flex items-center justify-between gap-2 pb-1 sm:pb-2 border-b border-slate-100">
+          <div className="text-xs sm:text-sm font-black text-slate-900">
+            ثانياً: محاور التقرير الميداني للمحل ({store.storeName})
           </div>
-
-          <div className="space-y-1.5 sm:space-y-2 flex-1">
-            {activities.map((item, idx) => (
-              <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
-                <span className="mt-2 w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
-                  {formatNumber(idx + 1, 0)}
-                </span>
-                <textarea
-                  rows={2}
-                  value={item}
-                  onChange={(e) =>
-                    updateStoreBullet('activities', activities, idx, e.target.value)
-                  }
-                  className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none resize-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeStoreBullet('activities', activities, idx)}
-                  title="حذف النقطة"
-                  className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {activities.length === 0 && (
-              <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                أضف إنجازات ونشاطات هذا المحل أدناه
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
-            <input
-              type="text"
-              value={newActivity}
-              onChange={(e) => setNewActivity(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addStoreBullet('activities', activities, newActivity, setNewActivity);
-                }
-              }}
-              placeholder="أضف إنجازاً أو نشاطاً للمحل..."
-              className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                addStoreBullet('activities', activities, newActivity, setNewActivity)
-              }
-              className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer shrink-0"
-            >
-              إضافة
-            </button>
-          </div>
+          <span className="text-[10px] text-slate-400 font-semibold hidden sm:inline">
+            ورقة منفصلة لكل محل
+          </span>
         </div>
 
-        {/* Card 2: التهديدات والمنافسة في السوق */}
-        <div className="bg-white border border-amber-200 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 border-b border-amber-100 pb-1.5 sm:pb-2.5">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900">
-                التهديدات والمنافسة في السوق
-              </h4>
-              <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
-            </div>
-          </div>
-
-          <div className="space-y-1.5 sm:space-y-2 flex-1">
-            {threats.map((item, idx) => (
-              <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
-                <span className="mt-2 w-5 h-5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
-                  {formatNumber(idx + 1, 0)}
-                </span>
-                <textarea
-                  rows={2}
-                  value={item}
-                  onChange={(e) => updateStoreBullet('threats', threats, idx, e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none resize-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeStoreBullet('threats', threats, idx)}
-                  title="حذف النقطة"
-                  className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {threats.length === 0 && (
-              <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                سجّل التهديدات والمنافسة في هذا المحل أدناه
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
-            <input
-              type="text"
-              value={newThreat}
-              onChange={(e) => setNewThreat(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addStoreBullet('threats', threats, newThreat, setNewThreat);
-                }
-              }}
-              placeholder="أضف تهديداً أو عرض منافس..."
-              className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => addStoreBullet('threats', threats, newThreat, setNewThreat)}
-              className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-xl cursor-pointer shrink-0"
-            >
-              إضافة
-            </button>
-          </div>
+        {/* Mobile Tab Switcher */}
+        <div className="flex lg:hidden bg-slate-100 p-1 rounded-xl gap-1 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setMobileNarrativeTab('activities')}
+            className={`flex-1 py-1.5 px-1.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-1 ${
+              mobileNarrativeTab === 'activities'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">النشاطات ({formatNumber(activities.length, 0)})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileNarrativeTab('threats')}
+            className={`flex-1 py-1.5 px-1.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-1 ${
+              mobileNarrativeTab === 'threats'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">التهديدات ({formatNumber(threats.length, 0)})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileNarrativeTab('recommendations')}
+            className={`flex-1 py-1.5 px-1.5 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-1 ${
+              mobileNarrativeTab === 'recommendations'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">التوصيات ({formatNumber(recommendations.length, 0)})</span>
+          </button>
         </div>
 
-        {/* Card 3: التوصيات والمقترحات التنفيذية */}
-        <div className="bg-white border border-indigo-200 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 border-b border-indigo-100 pb-1.5 sm:pb-2.5">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-              <Lightbulb className="w-4 h-4" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-4">
+          {/* Card 1: ملخص النشاطات وأبرز الإنجازات */}
+          <div
+            className={`bg-white border border-emerald-200 rounded-2xl p-3 sm:p-4 shadow-xs flex-col gap-2 sm:gap-3 ${
+              mobileNarrativeTab === 'activities' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            <div className="flex items-center gap-2 border-b border-emerald-100 pb-1.5 sm:pb-2.5">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                  1. النشاطات وأبرز الإنجازات
+                </h4>
+                <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs sm:text-sm font-black text-slate-900">
-                التوصيات والمقترحات التنفيذية
-              </h4>
-              <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
-            </div>
-          </div>
 
-          <div className="space-y-1.5 sm:space-y-2 flex-1">
-            {recommendations.map((item, idx) => (
-              <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
-                <span className="mt-2 w-5 h-5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
-                  {formatNumber(idx + 1, 0)}
-                </span>
-                <textarea
-                  rows={2}
-                  value={item}
-                  onChange={(e) =>
-                    updateStoreBullet('recommendations', recommendations, idx, e.target.value)
+            <div className="space-y-1.5 sm:space-y-2 flex-1">
+              {activities.map((item, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
+                  <span className="mt-2 w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
+                    {formatNumber(idx + 1, 0)}
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={item}
+                    onChange={(e) =>
+                      updateStoreBullet('activities', activities, idx, e.target.value)
+                    }
+                    className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none resize-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeStoreBullet('activities', activities, idx)}
+                    title="حذف النقطة"
+                    className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {activities.length === 0 && (
+                <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  أضف إنجازات ونشاطات هذا المحل أدناه
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
+              <input
+                type="text"
+                value={newActivity}
+                onChange={(e) => setNewActivity(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addStoreBullet('activities', activities, newActivity, setNewActivity);
                   }
-                  className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeStoreBullet('recommendations', recommendations, idx)}
-                  title="حذف النقطة"
-                  className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-            {recommendations.length === 0 && (
-              <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                أضف توصيات تنفيذية لهذا المحل أدناه
-              </div>
-            )}
+                }}
+                placeholder="أضف إنجازاً أو نشاطاً للمحل..."
+                className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  addStoreBullet('activities', activities, newActivity, setNewActivity)
+                }
+                className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl cursor-pointer shrink-0"
+              >
+                إضافة
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
-            <input
-              type="text"
-              value={newRecommendation}
-              onChange={(e) => setNewRecommendation(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
+          {/* Card 2: التهديدات والمنافسة في السوق */}
+          <div
+            className={`bg-white border border-amber-200 rounded-2xl p-3 sm:p-4 shadow-xs flex-col gap-2 sm:gap-3 ${
+              mobileNarrativeTab === 'threats' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            <div className="flex items-center gap-2 border-b border-amber-100 pb-1.5 sm:pb-2.5">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                  2. التهديدات والمنافسة في السوق
+                </h4>
+                <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 sm:space-y-2 flex-1">
+              {threats.map((item, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
+                  <span className="mt-2 w-5 h-5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
+                    {formatNumber(idx + 1, 0)}
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={item}
+                    onChange={(e) => updateStoreBullet('threats', threats, idx, e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none resize-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeStoreBullet('threats', threats, idx)}
+                    title="حذف النقطة"
+                    className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {threats.length === 0 && (
+                <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  سجّل التهديدات والمنافسة في هذا المحل أدناه
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
+              <input
+                type="text"
+                value={newThreat}
+                onChange={(e) => setNewThreat(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addStoreBullet('threats', threats, newThreat, setNewThreat);
+                  }
+                }}
+                placeholder="أضف تهديداً أو عرض منافس..."
+                className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => addStoreBullet('threats', threats, newThreat, setNewThreat)}
+                className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-xl cursor-pointer shrink-0"
+              >
+                إضافة
+              </button>
+            </div>
+          </div>
+
+          {/* Card 3: التوصيات والمقترحات التنفيذية */}
+          <div
+            className={`bg-white border border-indigo-200 rounded-2xl p-3 sm:p-4 shadow-xs flex-col gap-2 sm:gap-3 ${
+              mobileNarrativeTab === 'recommendations' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            <div className="flex items-center gap-2 border-b border-indigo-100 pb-1.5 sm:pb-2.5">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <Lightbulb className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                  3. التوصيات والمقترحات التنفيذية
+                </h4>
+                <p className="hidden sm:block text-[11px] text-slate-500">خاص بمحل: {store.storeName}</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 sm:space-y-2 flex-1">
+              {recommendations.map((item, idx) => (
+                <div key={idx} className="flex items-start gap-1.5 sm:gap-2">
+                  <span className="mt-2 w-5 h-5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums">
+                    {formatNumber(idx + 1, 0)}
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={item}
+                    onChange={(e) =>
+                      updateStoreBullet('recommendations', recommendations, idx, e.target.value)
+                    }
+                    className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeStoreBullet('recommendations', recommendations, idx)}
+                    title="حذف النقطة"
+                    className="mt-1 min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {recommendations.length === 0 && (
+                <div className="text-xs text-slate-400 py-2 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  أضف توصيات تنفيذية لهذا المحل أدناه
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 sm:pt-2 border-t border-slate-100">
+              <input
+                type="text"
+                value={newRecommendation}
+                onChange={(e) => setNewRecommendation(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addStoreBullet(
+                      'recommendations',
+                      recommendations,
+                      newRecommendation,
+                      setNewRecommendation
+                    );
+                  }
+                }}
+                placeholder="أضف توصية أو مقترحاً..."
+                className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
                   addStoreBullet(
                     'recommendations',
                     recommendations,
                     newRecommendation,
                     setNewRecommendation
-                  );
+                  )
                 }
-              }}
-              placeholder="أضف توصية أو إجراءً مقترحاً..."
-              className="flex-1 min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                addStoreBullet(
-                  'recommendations',
-                  recommendations,
-                  newRecommendation,
-                  setNewRecommendation
-                )
-              }
-              className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl cursor-pointer shrink-0"
-            >
-              إضافة
-            </button>
+                className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl cursor-pointer shrink-0"
+              >
+                إضافة
+              </button>
+            </div>
           </div>
         </div>
       </section>

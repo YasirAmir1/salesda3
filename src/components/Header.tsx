@@ -227,87 +227,87 @@ export const Header: React.FC<Props> = ({ activeTab, setActiveTab }) => {
       {/* Mobile Fixed Thumb-Zone Bottom Tab Bar */}
       <nav
         aria-label="التنقل الرئيسي للجوال"
-        className={`no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-safe grid grid-cols-${navColsCount} items-stretch`}
+        className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] flex items-stretch h-[60px] pb-safe"
       >
         <button
           type="button"
           onClick={() => setActiveTab('dashboard')}
-          className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+          className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
             activeTab === 'dashboard'
-              ? 'text-indigo-700 font-black bg-indigo-50/70'
+              ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
               : 'text-slate-500 font-semibold hover:text-slate-800'
           }`}
         >
           <BarChart3 className="w-[19px] h-[19px] shrink-0" />
-          <span>الرئيسية</span>
+          <span className="text-[10px] leading-none truncate">الرئيسية</span>
         </button>
 
         {isYasserAdmin && (
           <button
             type="button"
             onClick={() => setActiveTab('log_visit')}
-            className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
               activeTab === 'log_visit'
-                ? 'text-indigo-700 font-black bg-indigo-50/70'
+                ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
                 : 'text-slate-600 font-bold hover:text-indigo-700'
             }`}
           >
             <PlusCircle className="w-[19px] h-[19px] shrink-0 text-indigo-600" />
-            <span>زيارة</span>
+            <span className="text-[10px] leading-none truncate">زيارة</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={() => setActiveTab('field_visit_report')}
-          className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+          className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
             activeTab === 'field_visit_report'
-              ? 'text-indigo-700 font-black bg-indigo-50/70'
+              ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
               : 'text-slate-500 font-semibold hover:text-slate-800'
           }`}
         >
           <ClipboardList className="w-[19px] h-[19px] shrink-0" />
-          <span>الميداني</span>
+          <span className="text-[10px] leading-none truncate">الميداني</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('reports')}
-          className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+          className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
             activeTab === 'reports'
-              ? 'text-indigo-700 font-black bg-indigo-50/70'
+              ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
               : 'text-slate-500 font-semibold hover:text-slate-800'
           }`}
         >
-          <FileSpreadsheet className="w-[19px] h-[19px] shrink-0" />
-          <span>الزبائن</span>
+          <FileSpreadsheet className="w-[19px] h-[19px] shrink-0 text-emerald-600" />
+          <span className="text-[10px] leading-none truncate">الزبائن</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('products')}
-          className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+          className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
             activeTab === 'products'
-              ? 'text-indigo-700 font-black bg-indigo-50/70'
+              ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
               : 'text-slate-500 font-semibold hover:text-slate-800'
           }`}
         >
           <Package className="w-[19px] h-[19px] shrink-0" />
-          <span>الأصناف</span>
+          <span className="text-[10px] leading-none truncate">الأصناف</span>
         </button>
 
         {isSuperAdmin && (
           <button
             type="button"
             onClick={() => setActiveTab('users')}
-            className={`min-h-[56px] px-1 py-1.5 text-[10.5px] flex flex-col items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+            className={`flex-1 min-w-0 py-1 px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
               activeTab === 'users'
-                ? 'text-indigo-700 font-black bg-indigo-50/70'
+                ? 'text-indigo-700 font-black bg-indigo-50/80 border-t-2 border-indigo-600'
                 : 'text-slate-500 font-semibold hover:text-slate-800'
             }`}
           >
             <Users className="w-[19px] h-[19px] shrink-0" />
-            <span>الحسابات</span>
+            <span className="text-[10px] leading-none truncate">الحسابات</span>
           </button>
         )}
       </nav>
