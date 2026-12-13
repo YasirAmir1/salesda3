@@ -119,7 +119,7 @@ async function appendElementPagesToPdf(
     const renderWidth = usableWidthMm * scaleDown;
     const renderHeight = naturalHeightAtUsableWidthMm * scaleDown;
     const offsetX = marginMm + (usableWidthMm - renderWidth) / 2;
-    const imgData = canvas.toDataURL('image/jpeg', 0.94);
+    const imgData = canvas.toDataURL('image/jpeg', 0.97);
 
     pdf.addImage(imgData, 'JPEG', offsetX, marginMm, renderWidth, renderHeight, undefined, 'FAST');
     return false;
@@ -164,7 +164,7 @@ async function appendElementPagesToPdf(
     if (!isFirstDocumentPage || !localFirst) {
       pdf.addPage('a4', orientation);
     }
-    const imgData = pageCanvas.toDataURL('image/jpeg', 0.94);
+    const imgData = pageCanvas.toDataURL('image/jpeg', 0.97);
     pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableWidthMm, sliceHeightMm, undefined, 'FAST');
 
     yOffsetPx = nextCutPx;

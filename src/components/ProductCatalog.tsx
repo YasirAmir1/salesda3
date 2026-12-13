@@ -334,16 +334,16 @@ export const ProductCatalog: React.FC = () => {
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Header */}
-      <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-400 mb-1">
             <Package className="w-3.5 h-3.5 shrink-0" />
             <span>كتالوج المنتجات والأصناف المعتمدة</span>
           </div>
-          <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
+          <h1 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
             كتالوج الأصناف والأوزان القياسية (منطقة SDA)
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5 hidden sm:block">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">
             إدارة قائمة الأصناف والأوزان بالقطعة والكرتون مع ميزة الرفع والاستيراد المباشر من ملفات Excel
           </p>
         </div>
@@ -362,7 +362,7 @@ export const ProductCatalog: React.FC = () => {
 
           <button
             onClick={handleExportCatalog}
-            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Download className="w-4 h-4 shrink-0" />
             <span>تصدير إكسل</span>
@@ -372,7 +372,7 @@ export const ProductCatalog: React.FC = () => {
             <>
               <button
                 onClick={() => setIsAddCategoryModalOpen(true)}
-                className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-transparent dark:border-indigo-800 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Tag className="w-4 h-4 shrink-0" />
                 <span>إضافة صنف</span>
@@ -391,16 +391,16 @@ export const ProductCatalog: React.FC = () => {
       </div>
 
       {catalogBanner && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{catalogBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setCatalogBanner(null)}
             aria-label="إغلاق التنبيه"
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-emerald-600 hover:text-emerald-800 cursor-pointer"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -408,9 +408,9 @@ export const ProductCatalog: React.FC = () => {
       )}
 
       {/* Category Filter */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5 sm:space-y-3">
-        <div className="flex items-center justify-between text-xs text-slate-500">
-          <span className="font-bold text-slate-700">تصفية حسب صنف المنتج:</span>
+      <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5 sm:space-y-3">
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-bold text-slate-700 dark:text-slate-300">تصفية حسب صنف المنتج:</span>
           <span className="tabular-nums">إجمالي الأصناف: {formatNumber(categories.length, 0)}</span>
         </div>
 
@@ -420,7 +420,7 @@ export const ProductCatalog: React.FC = () => {
             className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               selectedCategory === 'all'
                 ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
             كافة الأصناف ({formatNumber(products.length, 0)})
@@ -434,7 +434,7 @@ export const ProductCatalog: React.FC = () => {
                 className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   selectedCategory === cat
                     ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {cat} ({formatNumber(count, 0)})
@@ -445,53 +445,53 @@ export const ProductCatalog: React.FC = () => {
       </div>
 
       {/* Products List (Mobile Cards + Desktop Table, NO PRICES) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-3.5 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs">
           <div className="relative sm:max-w-sm w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث باسم المنتج، الكود، الصنف..."
-              className="w-full min-h-[44px] sm:min-h-[38px] pr-9 pl-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-xs outline-none focus:bg-white focus:border-indigo-600"
+              className="w-full min-h-[44px] sm:min-h-[38px] pr-9 pl-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-slate-100 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-indigo-600"
             />
           </div>
 
-          <div className="text-slate-500 font-medium tabular-nums">
+          <div className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
             عرض {formatNumber(filteredProducts.length, 0)} من أصل {formatNumber(products.length, 0)} منتج
           </div>
         </div>
 
         {/* Mobile Cards */}
-        <div className="md:hidden divide-y divide-slate-100 tabular-nums">
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
           {filteredProducts.map((p) => (
             <div key={p.id} className="p-3.5 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className="font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded">
+                    <span className="font-bold text-indigo-800 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded">
                       {p.category}
                     </span>
                     {p.code && (
-                      <span className="font-mono text-slate-500 font-bold" dir="ltr">
+                      <span className="font-mono text-slate-500 dark:text-slate-400 font-bold" dir="ltr">
                         #{p.code}
                       </span>
                     )}
                   </div>
-                  <div className="font-black text-sm text-slate-900 mt-1">{p.name}</div>
+                  <div className="font-black text-sm text-slate-900 dark:text-slate-100 mt-1">{p.name}</div>
                 </div>
                 {currentUser.role === 'super_admin' && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => openEditModal(p)}
-                      className="min-h-[38px] px-3 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl transition-colors cursor-pointer"
+                      className="min-h-[38px] px-3 text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-xl transition-colors cursor-pointer"
                     >
                       تعديل
                     </button>
                     <button
                       onClick={() => setConfirmDeleteProduct(p)}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer"
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 rounded-xl transition-colors cursor-pointer"
                       title="حذف المنتج"
                       aria-label={`حذف المنتج ${p.name}`}
                     >
@@ -501,12 +501,12 @@ export const ProductCatalog: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+              <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 pt-1">
                 <span>
-                  الوزن: <strong className="text-slate-900">{formatNumber(p.unitWeightInput, 3)} {p.weightUnit === 'g' ? 'غم' : 'كغم'}</strong> ({p.unitWeightKg} كغم)
+                  الوزن: <strong className="text-slate-900 dark:text-slate-100">{formatNumber(p.unitWeightInput, 3)} {p.weightUnit === 'g' ? 'غم' : 'كغم'}</strong> ({p.unitWeightKg} كغم)
                 </span>
                 <span>
-                  الكرتون: <strong className="text-indigo-700">{formatNumber(p.unitsPerCarton || 24, 0)} قطعة</strong>
+                  الكرتون: <strong className="text-indigo-700 dark:text-indigo-400">{formatNumber(p.unitsPerCarton || 24, 0)} قطعة</strong>
                 </span>
               </div>
             </div>
@@ -516,7 +516,7 @@ export const ProductCatalog: React.FC = () => {
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-right text-xs">
-            <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
               <tr>
                 <th className="py-3 px-3.5 font-bold">صنف المنتج</th>
                 <th className="py-3 px-3.5 font-bold">كود المنتج</th>
@@ -528,24 +528,24 @@ export const ProductCatalog: React.FC = () => {
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredProducts.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                   <td className="py-3 px-3.5">
-                    <span className="font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
                       {p.category}
                     </span>
                   </td>
-                  <td className="py-3 px-3.5 font-mono text-slate-600 font-bold">
+                  <td className="py-3 px-3.5 font-mono text-slate-600 dark:text-slate-400 font-bold">
                     {p.code || '-'}
                   </td>
-                  <td className="py-3 px-3.5 text-center font-bold text-indigo-700">
+                  <td className="py-3 px-3.5 text-center font-bold text-indigo-700 dark:text-indigo-400">
                     {p.unitsPerCarton || 24}
                   </td>
-                  <td className="py-3 px-3.5 font-black text-slate-900">
+                  <td className="py-3 px-3.5 font-black text-slate-900 dark:text-slate-100">
                     {p.name}
                   </td>
-                  <td className="py-3 px-3.5 text-center font-bold text-slate-800">
+                  <td className="py-3 px-3.5 text-center font-bold text-slate-800 dark:text-slate-200">
                     {p.unitWeightKg} كغم ({p.unitWeightInput} {p.weightUnit === 'g' ? 'غم' : 'كغم'})
                   </td>
                   {currentUser.role === 'super_admin' && (
@@ -553,13 +553,13 @@ export const ProductCatalog: React.FC = () => {
                       <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => openEditModal(p)}
-                          className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                          className="px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg transition-colors cursor-pointer"
                         >
                           تعديل
                         </button>
                         <button
                           onClick={() => setConfirmDeleteProduct(p)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                          className="p-1 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded transition-colors cursor-pointer"
                           title="حذف المنتج"
                           aria-label={`حذف المنتج ${p.name}`}
                         >
@@ -577,16 +577,16 @@ export const ProductCatalog: React.FC = () => {
 
       {/* Add / Edit Product Modal (NO PRICE) */}
       {isAddProductModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
                 {editingProduct ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد للكتالوج'}
               </h3>
               <button
                 onClick={() => setIsAddProductModalOpen(false)}
                 aria-label="إغلاق النافذة"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -594,24 +594,24 @@ export const ProductCatalog: React.FC = () => {
 
             <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">اسم المنتج</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">اسم المنتج</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="مثال: قشطة وردية 90 غم"
-                  className="w-full min-h-[44px] px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm sm:text-xs font-semibold"
+                  className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm sm:text-xs font-semibold text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">صنف المنتج</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">صنف المنتج</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm sm:text-xs"
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-slate-100"
                   >
                     {categories.map((c) => (
                       <option key={c} value={c}>
@@ -622,13 +622,13 @@ export const ProductCatalog: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">كود المنتج</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">كود المنتج</label>
                   <input
                     type="text"
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="مثال: 30014880"
-                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-sm sm:text-xs text-left"
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-mono text-sm sm:text-xs text-slate-900 dark:text-slate-100 text-left"
                     dir="ltr"
                   />
                 </div>
@@ -636,18 +636,18 @@ export const ProductCatalog: React.FC = () => {
 
               <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">عدد بالكرتون</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">عدد بالكرتون</label>
                   <input
                     type="number"
                     min="1"
                     value={unitsPerCarton}
                     onChange={(e) => setUnitsPerCarton(parseInt(e.target.value) || 24)}
-                    className="w-full min-h-[44px] px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-sm sm:text-xs text-center"
+                    className="w-full min-h-[44px] px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-sm sm:text-xs text-slate-900 dark:text-slate-100 text-center"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">وزن القطعة</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">وزن القطعة</label>
                   <input
                     type="number"
                     step="0.001"
@@ -655,16 +655,16 @@ export const ProductCatalog: React.FC = () => {
                     required
                     value={unitWeightInput}
                     onChange={(e) => setUnitWeightInput(parseFloat(e.target.value) || 0)}
-                    className="w-full min-h-[44px] px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-sm sm:text-xs text-center"
+                    className="w-full min-h-[44px] px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-sm sm:text-xs text-slate-900 dark:text-slate-100 text-center"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">الوحدة</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">الوحدة</label>
                   <select
                     value={weightUnit}
                     onChange={(e) => setWeightUnit(e.target.value as 'kg' | 'g')}
-                    className="w-full min-h-[44px] px-2 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm sm:text-xs"
+                    className="w-full min-h-[44px] px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-slate-100"
                   >
                     <option value="g">غرام (غم)</option>
                     <option value="kg">كيلوغرام (كغم)</option>
@@ -676,7 +676,7 @@ export const ProductCatalog: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddProductModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl font-bold cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -694,14 +694,14 @@ export const ProductCatalog: React.FC = () => {
 
       {/* Add Category Modal */}
       {isAddCategoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-900">إضافة صنف جديد</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">إضافة صنف جديد</h3>
               <button
                 onClick={() => setIsAddCategoryModalOpen(false)}
                 aria-label="إغلاق نافذة الصنف"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -709,14 +709,14 @@ export const ProductCatalog: React.FC = () => {
 
             <form onSubmit={handleSaveCategory} className="space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">اسم الصنف الجديد</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">اسم الصنف الجديد</label>
                 <input
                   type="text"
                   required
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
                   placeholder="مثال: مثلجات وأيس كريم"
-                  className="w-full min-h-[44px] px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm sm:text-xs font-semibold"
+                  className="w-full min-h-[44px] px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-sm sm:text-xs font-semibold text-slate-900 dark:text-slate-100"
                 />
               </div>
 
@@ -724,7 +724,7 @@ export const ProductCatalog: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddCategoryModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl font-bold cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -742,17 +742,17 @@ export const ProductCatalog: React.FC = () => {
 
       {/* Confirm Delete Product Modal */}
       {confirmDeleteProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
-            <h3 className="font-bold text-sm text-slate-900">تأكيد حذف المنتج</h3>
-            <p className="text-xs text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">تأكيد حذف المنتج</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               هل أنت متأكد من حذف المنتج <strong>{confirmDeleteProduct.name}</strong> من الكتالوج؟
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteProduct(null)}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
               >
                 إلغاء
               </button>
@@ -776,28 +776,28 @@ export const ProductCatalog: React.FC = () => {
 
       {/* Excel Import Modal matching user attachment image */}
       {isImportExcelModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 text-right space-y-4 sm:space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/75 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 text-right space-y-4 sm:space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 min-w-0">
-                <FileSpreadsheet className="w-5 h-5 text-emerald-600 shrink-0" />
-                <h3 className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 truncate">
                   استيراد الأصناف من ملف Excel (.xlsx / .csv)
                 </h3>
               </div>
               <button
                 onClick={() => setIsImportExcelModalOpen(false)}
                 aria-label="إغلاق نافذة الاستيراد"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-slate-600">
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
               <p>
                 ارفع ملف إكسل مطابق تماماً للهيكلية المعتمدة:
-                <strong className="text-slate-900 block mt-1">
+                <strong className="text-slate-900 dark:text-slate-100 block mt-1">
                   (صنف المنتج · كود المنتج · عدد بالكرتون · اسم المنتج · وزن القطعة الواحدة)
                 </strong>
               </p>
@@ -815,9 +815,9 @@ export const ProductCatalog: React.FC = () => {
                 <button
                   type="button"
                   onClick={downloadExcelTemplate}
-                  className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-emerald-600" />
+                  <Download className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span>تحميل نموذج إكسل معتمد</span>
                 </button>
 
@@ -831,7 +831,7 @@ export const ProductCatalog: React.FC = () => {
               </div>
 
               {importStatusMessage && (
-                <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-indigo-900 font-bold">
+                <div className="p-3 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800 rounded-xl text-indigo-900 dark:text-indigo-200 font-bold">
                   {importStatusMessage}
                 </div>
               )}
@@ -840,12 +840,12 @@ export const ProductCatalog: React.FC = () => {
             {/* Preview Table */}
             {parsedItems.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-bold text-slate-800">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   معاينة الأصناف المستخرجة ({parsedItems.length} صنف):
                 </div>
-                <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-48 overflow-y-auto">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-x-auto max-h-48 overflow-y-auto">
                   <table className="w-full text-right text-xs">
-                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                    <thead className="bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
                       <tr>
                         <th className="py-1.5 px-2.5">الصنف</th>
                         <th className="py-1.5 px-2.5">الكود</th>
@@ -854,14 +854,14 @@ export const ProductCatalog: React.FC = () => {
                         <th className="py-1.5 px-2.5 text-center">وزن القطعة</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {parsedItems.slice(0, 8).map((item, idx) => (
                         <tr key={idx}>
-                          <td className="py-1 px-2.5 font-bold text-slate-700">{item.category}</td>
-                          <td className="py-1 px-2.5 font-mono text-slate-600">{item.code}</td>
-                          <td className="py-1 px-2.5 text-center">{item.unitsPerCarton}</td>
-                          <td className="py-1 px-2.5 font-black text-slate-900">{item.name}</td>
-                          <td className="py-1 px-2.5 text-center font-mono">{item.unitWeightKg} كغم</td>
+                          <td className="py-1 px-2.5 font-bold text-slate-700 dark:text-slate-300">{item.category}</td>
+                          <td className="py-1 px-2.5 font-mono text-slate-600 dark:text-slate-400">{item.code}</td>
+                          <td className="py-1 px-2.5 text-center text-slate-800 dark:text-slate-200">{item.unitsPerCarton}</td>
+                          <td className="py-1 px-2.5 font-black text-slate-900 dark:text-slate-100">{item.name}</td>
+                          <td className="py-1 px-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{item.unitWeightKg} كغم</td>
                         </tr>
                       ))}
                     </tbody>
@@ -870,8 +870,8 @@ export const ProductCatalog: React.FC = () => {
               </div>
             )}
 
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <span className="text-xs text-slate-500">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
                 سيتم دمج الأصناف وتحديث الكتالوج فوراً
               </span>
 
@@ -879,7 +879,7 @@ export const ProductCatalog: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsImportExcelModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
                 >
                   إلغاء
                 </button>

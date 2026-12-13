@@ -26,11 +26,11 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Requires a signed-in Firebase Authentication user (Email/Password mapped from username handle)
+    // Requires a signed-in Firebase Authentication user
     function isAuthenticatedUser() {
       return request.auth != null
-        && request.auth.token.email is string
-        && request.auth.token.email.size() >= 3;
+        && request.auth.uid is string
+        && request.auth.uid.size() >= 1;
     }
 
     function authEmailLower() {
@@ -198,7 +198,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'customerName', 'ownerName', 'phone', 'storeType', 'province',
+          'id', 'customerName', 'ownerName', 'phone', 'storeType', 'customerGrade', 'province',
           'managerId', 'managerName', 'authorUid', 'date', 'timestamp',
           'items', 'unavailableItems', 'visitPhotos', 'availablePhotos',
           'unavailablePhotos', 'totalWeightKg', 'totalItemsCount', 'notes',
@@ -209,6 +209,7 @@ service cloud.firestore {
         && data.ownerName is string && data.ownerName.size() <= 120
         && data.phone is string && data.phone.size() <= 40
         && isValidStoreType(data.storeType)
+        && (!('customerGrade' in data) || data.customerGrade in ['ممتاز', 'جيد', 'جديد'])
         && isValidProvince(data.province)
         && data.managerId is string && data.managerId.size() >= 1 && data.managerId.size() <= 128
         && data.managerName is string && data.managerName.size() >= 1 && data.managerName.size() <= 120

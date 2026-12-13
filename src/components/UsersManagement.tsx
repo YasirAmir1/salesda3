@@ -183,28 +183,28 @@ export const UsersManagement: React.FC = () => {
     if (r === 'super_admin') {
       return {
         label: 'مدير التطبيق (الأدمن)',
-        cls: 'bg-amber-50 text-amber-800 border-amber-200',
+        cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
       };
     }
     if (r === 'sda_manager') {
       return {
         label: 'مدير مبيعات SDA',
-        cls: 'bg-purple-50 text-purple-800 border-purple-200',
+        cls: 'bg-purple-50 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800',
       };
     }
     return {
       label: 'مدير مبيعات الفرع',
-      cls: 'bg-blue-50 text-blue-800 border-blue-200',
+      cls: 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
     };
   };
 
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Header section */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+      <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 transition-colors">
         <div>
-          <h1 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-600 shrink-0" />
+          <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <span>
               {isSuperAdmin
                 ? 'إدارة حسابات المنطقة ومدراء المبيعات'
@@ -213,7 +213,7 @@ export const UsersManagement: React.FC = () => {
                 : `حسابي وزياراتي — فرع ${currentUser.province}`}
             </span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1 hidden sm:block">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 hidden sm:block">
             {isSuperAdmin
               ? 'صلاحية مدير التطبيق لإدارة أسماء المستخدمين وكلمات المرور وصلاحيات الأفرع في تكريت والأنبار وديالى'
               : isSdaManager
@@ -227,7 +227,7 @@ export const UsersManagement: React.FC = () => {
             <button
               type="button"
               onClick={() => setConfirmClearVisits(true)}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors shrink-0 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950/80 border border-rose-200 dark:border-rose-800 rounded-xl transition-colors shrink-0 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>مسح الزيارات الافتراضية</span>
@@ -261,34 +261,34 @@ export const UsersManagement: React.FC = () => {
           return (
             <div
               key={prov}
-              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-3 transition-colors"
             >
-              <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <h3 className="font-black text-slate-900 text-sm">فرع محافظة {prov}</h3>
+                  <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <h3 className="font-black text-slate-900 dark:text-white text-sm">فرع محافظة {prov}</h3>
                 </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 tabular-nums">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 tabular-nums">
                   {formatNumber(provManagers.length, 0)} مدير فرع
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">مدير مبيعات الفرع:</span>
-                  <span className="font-bold text-slate-800">
+                  <span className="text-slate-400 dark:text-slate-500 block text-[11px]">مدير مبيعات الفرع:</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
                     {mgr ? mgr.name : 'لم يُعيّن بعد'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">زيارات الفرع:</span>
-                  <span className="font-bold text-emerald-700 tabular-nums">
+                  <span className="text-slate-400 dark:text-slate-500 block text-[11px]">زيارات الفرع:</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {formatNumber(provVisits.length, 0)} زيارة
                   </span>
                 </div>
-                <div className="col-span-2 pt-1 border-t border-slate-50 flex items-center justify-between">
-                  <span className="text-slate-500">إجمالي الوزن المجرد:</span>
-                  <span className="font-black text-indigo-900 tabular-nums">
+                <div className="col-span-2 pt-1 border-t border-slate-50 dark:border-slate-800 flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">إجمالي الوزن المجرد:</span>
+                  <span className="font-black text-indigo-900 dark:text-indigo-300 tabular-nums">
                     {formatWeight(provWeightKg).text}
                   </span>
                 </div>
@@ -299,22 +299,22 @@ export const UsersManagement: React.FC = () => {
       </div>
 
       {/* Accounts & Managers List (Mobile Cards + Desktop Table) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-2">
-          <h3 className="font-bold text-sm text-slate-900">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden transition-colors">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h3 className="font-bold text-sm text-slate-900 dark:text-white">
             {isSuperAdmin
               ? 'قائمة حسابات الإدارة ومدراء المبيعات'
               : isSdaManager
               ? 'قائمة مدراء مبيعات الأفرع ونشاطهم'
               : `بيانات حسابي — ${currentUser.name}`}
           </h3>
-          <span className="text-xs text-slate-500 tabular-nums shrink-0">
+          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
             إجمالي {formatNumber(displayedUsers.length, 0)}
           </span>
         </div>
 
         {/* Mobile Cards */}
-        <div className="md:hidden divide-y divide-slate-100">
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
           {displayedUsers.map((u) => {
             const badge = getRoleBadge(u.role);
 
@@ -325,20 +325,20 @@ export const UsersManagement: React.FC = () => {
                     <div
                       className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
                         u.role === 'super_admin'
-                          ? 'bg-amber-100 text-amber-800'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                           : u.role === 'sda_manager'
-                          ? 'bg-purple-100 text-purple-800'
-                          : 'bg-blue-100 text-blue-800'
+                          ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300'
+                          : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
                       }`}
                     >
                       {u.name.slice(0, 2)}
                     </div>
                     <div className="min-w-0">
-                      <div className="font-black text-sm text-slate-900 truncate">{u.name}</div>
+                      <div className="font-black text-sm text-slate-900 dark:text-white truncate">{u.name}</div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                         <span
                           dir="ltr"
-                          className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200"
+                          className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
                         >
                           {u.username}
                         </span>
@@ -348,28 +348,28 @@ export const UsersManagement: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-emerald-700 text-[11px] font-semibold shrink-0">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold shrink-0">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     نشط
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">النطاق / المحافظة</span>
-                    <span className="font-bold text-slate-800">
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 block">النطاق / المحافظة</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
                       {u.province === 'all' ? 'كافة المحافظات (SDA)' : u.province}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block">الهاتف</span>
-                    <span className="font-semibold text-slate-700 tabular-nums" dir="ltr">
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500 block">الهاتف</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 tabular-nums" dir="ltr">
                       {u.phone || '—'}
                     </span>
                   </div>
-                  <div className="col-span-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 font-bold">الوصف الإداري:</span>
-                    <span className="text-slate-700 text-[11px] truncate">
+                  <div className="col-span-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">الوصف الإداري:</span>
+                    <span className="text-slate-700 dark:text-slate-300 text-[11px] truncate">
                       {u.teamOrRoute || 'إدارة مبيعات القطاع'}
                     </span>
                   </div>
@@ -380,7 +380,7 @@ export const UsersManagement: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedManagerForVisits(u)}
-                      className="flex-1 min-h-[42px] text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 font-bold text-xs px-3 rounded-xl transition-colors cursor-pointer"
+                      className="flex-1 min-h-[42px] text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 font-bold text-xs px-3 rounded-xl transition-colors cursor-pointer"
                     >
                       عرض الزيارات
                     </button>
@@ -390,7 +390,7 @@ export const UsersManagement: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openEditModal(u)}
-                        className="flex-1 min-h-[42px] text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 font-bold text-xs px-3 rounded-xl transition-colors cursor-pointer"
+                        className="flex-1 min-h-[42px] text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/90 border border-indigo-200 dark:border-indigo-800 font-bold text-xs px-3 rounded-xl transition-colors cursor-pointer"
                       >
                         تعديل الحساب / كلمة المرور
                       </button>
@@ -399,7 +399,7 @@ export const UsersManagement: React.FC = () => {
                           type="button"
                           onClick={() => setConfirmDeleteUser(u)}
                           aria-label={`حذف حساب ${u.name}`}
-                          className="min-w-[42px] min-h-[42px] flex items-center justify-center text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer"
+                          className="min-w-[42px] min-h-[42px] flex items-center justify-center text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 border border-rose-200 dark:border-rose-800 rounded-xl transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -415,7 +415,7 @@ export const UsersManagement: React.FC = () => {
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-right text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-semibold">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800 font-semibold">
               <tr>
                 <th className="py-3 px-4">الاسم</th>
                 <th className="py-3 px-4">اسم المستخدم للدخول</th>
@@ -427,32 +427,32 @@ export const UsersManagement: React.FC = () => {
                 <th className="py-3 px-4 text-center">الإجراءات</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               {displayedUsers.map((u) => {
                 const badge = getRoleBadge(u.role);
 
                 return (
-                  <tr key={u.id} className="hover:bg-slate-50/60 transition-colors">
+                  <tr key={u.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
                         <div
                           className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
                             u.role === 'super_admin'
-                              ? 'bg-amber-100 text-amber-800'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                               : u.role === 'sda_manager'
-                              ? 'bg-purple-100 text-purple-800'
-                              : 'bg-blue-100 text-blue-800'
+                              ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300'
+                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
                           }`}
                         >
                           {u.name.slice(0, 2)}
                         </div>
-                        <span className="font-bold text-slate-900">{u.name}</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{u.name}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4">
                       <span
                         dir="ltr"
-                        className="inline-block font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200"
+                        className="inline-block font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
                       >
                         {u.username}
                       </span>
@@ -466,21 +466,21 @@ export const UsersManagement: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       {u.province === 'all' ? (
-                        <span className="text-slate-600 font-semibold">كافة المحافظات (SDA)</span>
+                        <span className="text-slate-600 dark:text-slate-300 font-semibold">كافة المحافظات (SDA)</span>
                       ) : (
-                        <span className="font-semibold text-slate-900">{u.province}</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{u.province}</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-600">
+                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
                       <div className="flex items-center gap-1.5">
-                        <Briefcase className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <Briefcase className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                         <span>{u.teamOrRoute || 'إدارة مبيعات القطاع'}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="space-y-0.5 text-[11px]">
-                        <div className="flex items-center gap-1 text-slate-600">
-                          <Phone className="w-3 h-3 text-slate-400" />
+                        <div className="flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                          <Phone className="w-3 h-3 text-slate-400 dark:text-slate-500" />
                           <span className="tabular-nums" dir="ltr">
                             {u.phone || '—'}
                           </span>
@@ -488,7 +488,7 @@ export const UsersManagement: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1 text-emerald-700 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         نشط
                       </span>
@@ -499,7 +499,7 @@ export const UsersManagement: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setSelectedManagerForVisits(u)}
-                            className="text-slate-700 hover:text-slate-900 font-semibold text-[11px] px-2 py-1 rounded hover:bg-slate-100 transition-colors cursor-pointer"
+                            className="text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white font-semibold text-[11px] px-2 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                           >
                             الزيارات
                           </button>
@@ -509,7 +509,7 @@ export const UsersManagement: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => openEditModal(u)}
-                              className="text-indigo-600 hover:text-indigo-800 font-bold text-[11px] px-2 py-1 rounded hover:bg-indigo-50 transition-colors cursor-pointer"
+                              className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-bold text-[11px] px-2 py-1 rounded hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer"
                             >
                               تعديل / كلمة المرور
                             </button>
@@ -518,7 +518,7 @@ export const UsersManagement: React.FC = () => {
                                 type="button"
                                 onClick={() => setConfirmDeleteUser(u)}
                                 aria-label={`حذف حساب ${u.name}`}
-                                className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
+                                className="text-red-500 dark:text-rose-400 hover:text-red-700 dark:hover:text-rose-300 p-1 rounded hover:bg-red-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -537,21 +537,21 @@ export const UsersManagement: React.FC = () => {
 
       {/* Manager Visits Detail Modal */}
       {selectedManagerForVisits && selectedManagerStats && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90dvh] flex flex-col text-right overflow-hidden min-w-0">
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start sm:items-center justify-between gap-2 bg-slate-50/70 min-w-0">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-3xl max-h-[90dvh] flex flex-col text-right overflow-hidden min-w-0">
+            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-start sm:items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/60 min-w-0">
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-bold text-indigo-700 flex items-center gap-1.5">
+                <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400 flex items-center gap-1.5">
                   <ClipboardList className="w-3.5 h-3.5 shrink-0" />
                   <span>سجل زيارات وجرد مدير المبيعات</span>
                 </div>
-                <h3 className="font-black text-base text-slate-900 mt-0.5 break-words">
+                <h3 className="font-black text-base text-slate-900 dark:text-white mt-0.5 break-words">
                   {selectedManagerForVisits.name} ·{' '}
                   {selectedManagerForVisits.province === 'all'
                     ? 'كافة المحافظات'
                     : `محافظة ${selectedManagerForVisits.province}`}
                 </h3>
-                <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span dir="ltr">@{selectedManagerForVisits.username}</span>
                   <span>·</span>
                   <span dir="ltr">الهاتف: {selectedManagerForVisits.phone}</span>
@@ -564,7 +564,7 @@ export const UsersManagement: React.FC = () => {
                 type="button"
                 onClick={() => setSelectedManagerForVisits(null)}
                 aria-label="إغلاق نافذة زيارات مدير المبيعات"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors shrink-0 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -572,27 +572,27 @@ export const UsersManagement: React.FC = () => {
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4 min-w-0">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-slate-500 text-[11px]">عدد الزيارات المنفذة</div>
-                  <div className="text-lg font-black text-slate-900 tabular-nums">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-slate-500 dark:text-slate-400 text-[11px]">عدد الزيارات المنفذة</div>
+                  <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
                     {formatNumber(selectedManagerStats.visitsCount, 0)} زيارة
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-slate-500 text-[11px]">المحلات المزارة</div>
-                  <div className="text-lg font-black text-slate-900 tabular-nums">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-slate-500 dark:text-slate-400 text-[11px]">المحلات المزارة</div>
+                  <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
                     {formatNumber(selectedManagerStats.uniqueShopsCount, 0)} محل
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
-                  <div className="text-indigo-700 text-[11px] font-bold">إجمالي الوزن المجرد</div>
-                  <div className="text-lg font-black text-indigo-950 tabular-nums">
+                <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800">
+                  <div className="text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">إجمالي الوزن المجرد</div>
+                  <div className="text-lg font-black text-indigo-950 dark:text-indigo-200 tabular-nums">
                     {formatWeight(selectedManagerStats.totalWeightKg).text}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                  <div className="text-rose-700 text-[11px] font-bold">أصناف غير متوفرة</div>
-                  <div className="text-lg font-black text-rose-900 tabular-nums">
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800">
+                  <div className="text-rose-700 dark:text-rose-300 text-[11px] font-bold">أصناف غير متوفرة</div>
+                  <div className="text-lg font-black text-rose-900 dark:text-rose-200 tabular-nums">
                     {formatNumber(selectedManagerStats.unavailableItemsCount, 0)} صنف
                   </div>
                 </div>
@@ -603,28 +603,28 @@ export const UsersManagement: React.FC = () => {
                   {/* Mobile cards inside modal */}
                   <div className="md:hidden space-y-2.5 tabular-nums">
                     {selectedManagerStats.visits.map((v) => (
-                      <div key={v.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                      <div key={v.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="font-black text-xs text-slate-900">{v.customerName}</div>
-                            <div className="text-[11px] text-slate-500">{v.date} · {v.storeType}</div>
+                            <div className="font-black text-xs text-slate-900 dark:text-white">{v.customerName}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{v.date} · {v.storeType}</div>
                           </div>
-                          <div className="font-black text-xs text-indigo-800">
+                          <div className="font-black text-xs text-indigo-800 dark:text-indigo-300">
                             {formatWeight(v.totalWeightKg).text}
                           </div>
                         </div>
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-indigo-700 font-bold">
+                          <span className="text-indigo-700 dark:text-indigo-400 font-bold">
                             متوفر: {formatNumber(v.items.length, 0)} ({formatNumber(v.totalItemsCount, 0)})
                           </span>
-                          <span className="text-rose-700 font-bold">
+                          <span className="text-rose-700 dark:text-rose-400 font-bold">
                             ناقص: {formatNumber(v.unavailableItems?.length || 0, 0)}
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => exportSingleVisitToExcel(v)}
-                          className="w-full min-h-[40px] bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full min-h-[40px] bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <FileSpreadsheet className="w-4 h-4" />
                           <span>تنزيل ملف Excel للزيارة</span>
@@ -634,9 +634,9 @@ export const UsersManagement: React.FC = () => {
                   </div>
 
                   {/* Desktop table inside modal */}
-                  <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
+                  <div className="hidden md:block border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
                     <table className="w-full text-right text-xs">
-                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                      <thead className="bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
                         <tr>
                           <th className="py-2.5 px-3 font-bold">تاريخ الزيارة</th>
                           <th className="py-2.5 px-3 font-bold">اسم المحل / الزبون</th>
@@ -647,25 +647,25 @@ export const UsersManagement: React.FC = () => {
                           <th className="py-2.5 px-3 font-bold text-center">ملف Excel</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {selectedManagerStats.visits.map((v) => (
-                          <tr key={v.id} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-3 whitespace-nowrap font-bold text-slate-900 tabular-nums">
+                          <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="py-2.5 px-3 whitespace-nowrap font-bold text-slate-900 dark:text-white tabular-nums">
                               {v.date}
                             </td>
-                            <td className="py-2.5 px-3 font-bold text-slate-900">{v.customerName}</td>
+                            <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{v.customerName}</td>
                             <td className="py-2.5 px-3">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                                 {v.storeType}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-center font-semibold text-indigo-700 tabular-nums">
+                            <td className="py-2.5 px-3 text-center font-semibold text-indigo-700 dark:text-indigo-400 tabular-nums">
                               {formatNumber(v.items.length, 0)} صنف ({formatNumber(v.totalItemsCount, 0)})
                             </td>
-                            <td className="py-2.5 px-3 text-center font-semibold text-rose-700 tabular-nums">
+                            <td className="py-2.5 px-3 text-center font-semibold text-rose-700 dark:text-rose-400 tabular-nums">
                               {formatNumber(v.unavailableItems?.length || 0, 0)} صنف
                             </td>
-                            <td className="py-2.5 px-3 text-center font-black text-slate-900 tabular-nums">
+                            <td className="py-2.5 px-3 text-center font-black text-slate-900 dark:text-white tabular-nums">
                               {formatWeight(v.totalWeightKg).text}
                             </td>
                             <td className="py-2.5 px-3 text-center">
@@ -673,7 +673,7 @@ export const UsersManagement: React.FC = () => {
                                 type="button"
                                 onClick={() => exportSingleVisitToExcel(v)}
                                 aria-label={`تنزيل إكسل لزيارة ${v.customerName}`}
-                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                                className="p-1.5 text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-lg transition-colors cursor-pointer"
                               >
                                 <FileSpreadsheet className="w-4 h-4" />
                               </button>
@@ -685,13 +685,13 @@ export const UsersManagement: React.FC = () => {
                   </div>
                 </>
               ) : (
-                <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
                   لا توجد زيارات مسجلة لمدير المبيعات هذا حتى الآن
                 </div>
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2">
               {selectedManagerStats.visits.length > 0 ? (
                 <button
                   type="button"
@@ -713,7 +713,7 @@ export const UsersManagement: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedManagerForVisits(null)}
-                className="min-h-[44px] px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 rounded-xl text-xs font-bold cursor-pointer"
               >
                 إغلاق
               </button>
@@ -724,17 +724,17 @@ export const UsersManagement: React.FC = () => {
 
       {/* Confirm Delete Account Modal */}
       {confirmDeleteUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
-            <h3 className="font-bold text-sm text-slate-900">تأكيد حذف الحساب</h3>
-            <p className="text-xs text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white">تأكيد حذف الحساب</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               هل أنت متأكد من حذف حساب <strong>{confirmDeleteUser.name}</strong>؟ لن يتمكن من تسجيل الدخول بعد الحذف.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteUser(null)}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
               >
                 إلغاء
               </button>
@@ -755,17 +755,17 @@ export const UsersManagement: React.FC = () => {
 
       {/* Confirm Clear Visits Modal */}
       {confirmClearVisits && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-5 sm:p-6 text-right space-y-4">
-            <h3 className="font-bold text-sm text-slate-900">تأكيد مسح الزيارات الافتراضية</h3>
-            <p className="text-xs text-slate-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 max-w-sm w-full p-5 sm:p-6 text-right space-y-4">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white">تأكيد مسح الزيارات الافتراضية</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               هل أنت متأكد من مسح جميع الزيارات الافتراضية والمسجلة الحالية من النظام نهائياً؟
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setConfirmClearVisits(false)}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
               >
                 إلغاء
               </button>
@@ -786,17 +786,17 @@ export const UsersManagement: React.FC = () => {
 
       {/* Add / Edit Modal (Super Admin Only) */}
       {isAddModalOpen && isSuperAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-5 sm:p-6 text-right max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="font-bold text-base text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-5 sm:p-6 text-right max-h-[90dvh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">
                 {editingUser ? 'تعديل الحساب وكلمة المرور' : 'إضافة حساب / مدير جديد'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsAddModalOpen(false)}
                 aria-label="إغلاق نافذة الحساب"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -804,20 +804,20 @@ export const UsersManagement: React.FC = () => {
 
             <form onSubmit={handleSave} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-medium text-slate-700 mb-1">الاسم الكامل</label>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">الاسم الكامل</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="مثال: عمر عبدالرحمن"
-                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">اسم المستخدم *</label>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">اسم المستخدم *</label>
                   <input
                     type="text"
                     required
@@ -826,11 +826,11 @@ export const UsersManagement: React.FC = () => {
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="omar.diyala"
                     dir="ltr"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-hidden disabled:bg-slate-100"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-hidden disabled:bg-slate-100 dark:disabled:bg-slate-800/50"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1 flex items-center gap-1">
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
                     <KeyRound className="w-3 h-3 text-slate-400" />
                     <span>{editingUser ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور *'}</span>
                   </label>
@@ -843,13 +843,13 @@ export const UsersManagement: React.FC = () => {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={editingUser ? 'اتركه فارغاً للإبقاء' : '6 أحرف فأكثر'}
                       dir="ltr"
-                      className="w-full min-h-[44px] px-3 pl-9 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
+                      className="w-full min-h-[44px] px-3 pl-9 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                      className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -858,12 +858,12 @@ export const UsersManagement: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">الدور والصلاحية</label>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">الدور والصلاحية</label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as UserRole)}
                   disabled={editingUser?.id === currentUser.id}
-                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-hidden disabled:bg-slate-100"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 focus:outline-hidden disabled:bg-slate-100 dark:disabled:bg-slate-800/50"
                 >
                   <option value="sales_manager">مدير مبيعات الفرع</option>
                   <option value="sda_manager">مدير مبيعات SDA (متابعة جميع الأفرع)</option>
@@ -873,13 +873,13 @@ export const UsersManagement: React.FC = () => {
 
               {role === 'sales_manager' && (
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     المحافظة التابع لها
                   </label>
                   <select
                     value={province}
                     onChange={(e) => setProvince(e.target.value as Province)}
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
                   >
                     <option value="ديالى">ديالى</option>
                     <option value="تكريت">تكريت</option>
@@ -889,7 +889,7 @@ export const UsersManagement: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                   الوصف الإداري / نطاق القطاع
                 </label>
                 <input
@@ -897,18 +897,18 @@ export const UsersManagement: React.FC = () => {
                   value={teamOrRoute}
                   onChange={(e) => setTeamOrRoute(e.target.value)}
                   placeholder="مثال: مدير مبيعات فرع تكريت"
-                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">رقم الهاتف</label>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">رقم الهاتف</label>
                 <input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0780..."
-                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl text-sm sm:text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm sm:text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 focus:outline-hidden"
                   dir="ltr"
                 />
               </div>
@@ -916,18 +916,18 @@ export const UsersManagement: React.FC = () => {
               {formError && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold flex items-center gap-1.5"
+                  className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold flex items-center gap-1.5"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{formError}</span>
                 </div>
               )}
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   إلغاء
                 </button>

@@ -90,6 +90,7 @@
         "ownerName": { "type": "string", "maxLength": 120 },
         "phone": { "type": "string", "maxLength": 40 },
         "storeType": { "type": "string", "enum": ["جملة", "مفرد", "مول"] },
+        "customerGrade": { "type": "string", "enum": ["ممتاز", "جيد", "جديد"] },
         "province": { "type": "string", "enum": ["تكريت", "الأنبار", "ديالى"] },
         "managerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "managerName": { "type": "string", "minLength": 1, "maxLength": 120 },

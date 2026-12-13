@@ -81,6 +81,8 @@ export interface VisitPhoto {
   caption: string;
 }
 
+export type CustomerGrade = 'ممتاز' | 'جيد' | 'جديد';
+
 // سجل زيارة وجرد الزبون (من قبل مدير المبيعات أو المدير العام)
 export interface VisitRecord {
   id: string;
@@ -88,6 +90,7 @@ export interface VisitRecord {
   ownerName?: string; // اسم صاحب المحل / المسؤول
   phone?: string; // رقم الهاتف
   storeType: StoreType; // نوع المحل: جملة | مفرد | مول
+  customerGrade?: CustomerGrade; // تصنيف الزبون: ممتاز، جيد، جديد
   province: Province; // المحافظة: تكريت | الأنبار | ديالى
   managerId: string;
   managerName: string;

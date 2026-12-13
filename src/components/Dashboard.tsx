@@ -1,35 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   BarChart2,
   CheckCircle2,
-  Edit,
-  FileSpreadsheet,
-  FileText,
+  ChevronDown,
+  ChevronUp,
   Filter,
+  Layers,
+  MapPin,
   Package,
-  PlusCircle,
   RotateCcw,
   Search,
   Store,
-  Trash2,
   TrendingUp,
-  X,
+  Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Province, StoreType, VisitRecord } from '../types';
-import { exportSingleVisitToExcel, exportVisitsToExcel } from '../utils/exportHelpers';
+import { CustomerGrade, Province, StoreType } from '../types';
 import { formatNumber, formatWeight } from '../utils/formatters';
-import { canDeleteVisit, canEditVisit } from '../utils/visitLogic';
-import { VisitLogger } from './VisitLogger';
-import { PrintableVisitReport } from './PrintableVisitReport';
 
 interface Props {
-  onOpenNewVisit: () => void;
-  onOpenReports: (customerName?: string) => void;
+  onOpenNewVisit?: () => void;
 }
 
-export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) => {
+export const Dashboard: React.FC<Props> = () => {
   const {
     currentUser,
     scopedVisits,
@@ -37,33 +32,33 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
     filters,
     setFilters,
     resetFilters,
-    deleteVisit,
   } = useApp();
 
-  const [confirmDeleteVisit, setConfirmDeleteVisit] = useState<VisitRecord | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [editingVisit, setEditingVisit] = useState<VisitRecord | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   const canViewAllProvinces =
     currentUser?.role === 'super_admin' || currentUser?.role === 'sda_manager';
 
-  // Filtered visits for dashboard view
-  const filteredVisits = useMemo(() => {
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.province !== 'all') count += 1;
+    if (filters.dateFilter !== 'all') count += 1;
+    if (filters.managerId) count += 1;
+    if (filters.storeType && filters.storeType !== 'all') count += 1;
+    if (filters.category) count += 1;
+    if (filters.searchQuery.trim()) count += 1;
+    return count;
+  }, [filters]);
+
+  // Visits filtered without province filter (used for cross-province comparison when all provinces are visible)
+  const visitsMatchingNonProvinceFilters = useMemo(() => {
     return scopedVisits.filter((v) => {
-      if (filters.province !== 'all' && v.province !== filters.province) {
-        return false;
-      }
-      if (filters.managerId && v.managerId !== filters.managerId) {
-        return false;
-      }
+      if (filters.managerId && v.managerId !== filters.managerId) return false;
       if (filters.storeType && filters.storeType !== 'all' && v.storeType !== filters.storeType) {
         return false;
       }
-      if (filters.category) {
-        const hasCategory = v.items.some((i) => i.category === filters.category);
-        if (!hasCategory) return false;
+      if (filters.category && !v.items.some((i) => i.category === filters.category)) {
+        return false;
       }
       if (filters.dateFilter !== 'all') {
         const today = new Date().toISOString().split('T')[0];
@@ -81,20 +76,24 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
           if (!v.date.startsWith(currentMonth)) return false;
         }
       }
-      if (filters.searchQuery) {
-        const query = filters.searchQuery.toLowerCase();
+      if (filters.searchQuery.trim()) {
+        const query = filters.searchQuery.trim().toLowerCase();
         const matchesCustomer = v.customerName.toLowerCase().includes(query);
         const matchesManager = v.managerName.toLowerCase().includes(query);
         const matchesOwner = (v.ownerName || '').toLowerCase().includes(query);
-        if (!matchesCustomer && !matchesManager && !matchesOwner) {
-          return false;
-        }
+        if (!matchesCustomer && !matchesManager && !matchesOwner) return false;
       }
       return true;
     });
   }, [scopedVisits, filters]);
 
-  // Aggregate KPI Calculations (English digits)
+  // Final filtered visits for dashboard KPIs and breakdowns
+  const filteredVisits = useMemo(() => {
+    if (filters.province === 'all') return visitsMatchingNonProvinceFilters;
+    return visitsMatchingNonProvinceFilters.filter((v) => v.province === filters.province);
+  }, [visitsMatchingNonProvinceFilters, filters.province]);
+
+  // Aggregate KPI calculations
   const totalWeightKg = useMemo(
     () => filteredVisits.reduce((acc, v) => acc + v.totalWeightKg, 0),
     [filteredVisits]
@@ -104,23 +103,68 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
     () => filteredVisits.reduce((acc, v) => acc + v.totalItemsCount, 0),
     [filteredVisits]
   );
-
-  const uniqueShopsCount = useMemo(() => {
-    return new Set(filteredVisits.map((v) => v.customerName)).size;
-  }, [filteredVisits]);
+  const totalUnavailableCount = useMemo(
+    () => filteredVisits.reduce((acc, v) => acc + (v.unavailableItems?.length || 0), 0),
+    [filteredVisits]
+  );
+  const uniqueShopsCount = useMemo(
+    () => new Set(filteredVisits.map((v) => v.customerName)).size,
+    [filteredVisits]
+  );
 
   const avgWeightPerVisit = totalVisitsCount > 0 ? totalWeightKg / totalVisitsCount : 0;
+  const avgItemsPerVisit = totalVisitsCount > 0 ? totalItemsCount / totalVisitsCount : 0;
+
+  const weightMetrics = useMemo(() => {
+    const formatted = formatWeight(totalWeightKg);
+    const isTons = totalWeightKg >= 1000;
+    return {
+      primaryValue: isTons ? formatNumber(formatted.tons, 2) : formatNumber(totalWeightKg, 1),
+      primaryUnit: isTons ? 'طن' : 'كغم',
+      secondaryExact: isTons
+        ? `${formatNumber(totalWeightKg, 0)} كغم صافي`
+        : `${formatNumber(avgWeightPerVisit, 1)} كغم/زيارة`,
+    };
+  }, [totalWeightKg, avgWeightPerVisit]);
+
+  const totalInventoryChecks = totalItemsCount + totalUnavailableCount;
+  const availabilityRate =
+    totalInventoryChecks > 0 ? (totalItemsCount / totalInventoryChecks) * 100 : 100;
+
+  // Store type & customer grade mix
+  const storeMix = useMemo(() => {
+    const counts: Record<StoreType, number> = { جملة: 0, مفرد: 0, مول: 0 };
+    const grades: Record<CustomerGrade, number> = { ممتاز: 0, جيد: 0, جديد: 0 };
+    let gradedCount = 0;
+
+    filteredVisits.forEach((v) => {
+      if (v.storeType in counts) {
+        counts[v.storeType] += 1;
+      }
+      if (v.customerGrade && v.customerGrade in grades) {
+        grades[v.customerGrade] += 1;
+        gradedCount += 1;
+      }
+    });
+
+    return { counts, grades, gradedCount };
+  }, [filteredVisits]);
 
   // Category breakdown sorted by total weight
   const categoryStats = useMemo(() => {
-    const map: Record<string, { weight: number; qty: number }> = {};
+    const map: Record<string, { weight: number; qty: number; visits: number }> = {};
     filteredVisits.forEach((v) => {
+      const seenCats = new Set<string>();
       v.items.forEach((item) => {
         if (!map[item.category]) {
-          map[item.category] = { weight: 0, qty: 0 };
+          map[item.category] = { weight: 0, qty: 0, visits: 0 };
         }
         map[item.category].weight += item.totalWeightKg;
         map[item.category].qty += item.qty;
+        if (!seenCats.has(item.category)) {
+          map[item.category].visits += 1;
+          seenCats.add(item.category);
+        }
       });
     });
 
@@ -129,25 +173,38 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
         category,
         weightKg: stats.weight,
         qty: stats.qty,
+        visits: stats.visits,
         share: totalWeightKg > 0 ? (stats.weight / totalWeightKg) * 100 : 0,
       }))
       .sort((a, b) => b.weightKg - a.weightKg);
   }, [filteredVisits, totalWeightKg]);
 
-  // Sales Manager activity ranking (Within scoped users/visits)
+  // Sales Manager activity ranking
   const managerRankings = useMemo(() => {
     const map: Record<
       string,
-      { name: string; province: string; visits: number; weightKg: number; items: number; unavailable: number }
+      {
+        id: string;
+        name: string;
+        province: string;
+        visits: number;
+        shops: Set<string>;
+        weightKg: number;
+        items: number;
+        unavailable: number;
+      }
     > = {};
 
     scopedUsers
       .filter((u) => u.role === 'sales_manager')
+      .filter((u) => filters.province === 'all' || u.province === filters.province)
       .forEach((mgr) => {
         map[mgr.id] = {
+          id: mgr.id,
           name: mgr.name,
           province: mgr.province,
           visits: 0,
+          shops: new Set(),
           weightKg: 0,
           items: 0,
           unavailable: 0,
@@ -157,58 +214,64 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
     filteredVisits.forEach((v) => {
       if (!map[v.managerId]) {
         map[v.managerId] = {
+          id: v.managerId,
           name: v.managerName,
           province: v.province,
           visits: 0,
+          shops: new Set(),
           weightKg: 0,
           items: 0,
           unavailable: 0,
         };
       }
       map[v.managerId].visits += 1;
+      map[v.managerId].shops.add(v.customerName);
       map[v.managerId].weightKg += v.totalWeightKg;
       map[v.managerId].items += v.totalItemsCount;
       map[v.managerId].unavailable += v.unavailableItems?.length || 0;
     });
 
-    return Object.values(map).sort((a, b) => b.weightKg - a.weightKg);
-  }, [scopedUsers, filteredVisits]);
+    const list = Object.values(map)
+      .map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        province: entry.province,
+        visits: entry.visits,
+        shopsCount: entry.shops.size,
+        weightKg: entry.weightKg,
+        items: entry.items,
+        unavailable: entry.unavailable,
+      }))
+      .sort((a, b) => b.weightKg - a.weightKg || b.visits - a.visits);
 
-  // Cross-province comparison for Super Admin & SDA Manager
-  const provinceComparison = useMemo(() => {
-    if (!canViewAllProvinces) return [];
+    const maxWeight = list.reduce((max, m) => Math.max(max, m.weightKg), 0);
+    return list.map((m) => ({
+      ...m,
+      relativeShare: maxWeight > 0 ? (m.weightKg / maxWeight) * 100 : 0,
+    }));
+  }, [scopedUsers, filteredVisits, filters.province]);
 
-    const provinces: Province[] = ['تكريت', 'الأنبار', 'ديالى'];
-    const allWeight = scopedVisits.reduce((acc, v) => acc + v.totalWeightKg, 0);
-
-    return provinces.map((prov) => {
-      const pVisits = scopedVisits.filter((v) => v.province === prov);
-      const pWeight = pVisits.reduce((acc, v) => acc + v.totalWeightKg, 0);
-      const pShops = new Set(pVisits.map((v) => v.customerName)).size;
-
-      return {
-        province: prov,
-        visitsCount: pVisits.length,
-        weightKg: pWeight,
-        shopsCount: pShops,
-        share: allWeight > 0 ? (pWeight / allWeight) * 100 : 0,
-      };
-    });
-  }, [scopedVisits, canViewAllProvinces]);
-
-  // Province statistics for interactive charts
+  // Province comparison cards (coherent with non-province filters)
   const provinceStatistics = useMemo(() => {
     const provinces: Province[] = ['تكريت', 'الأنبار', 'ديالى'];
-    const totalVisits = scopedVisits.length;
+    const totalVisits = visitsMatchingNonProvinceFilters.length;
+    const totalAllWeight = visitsMatchingNonProvinceFilters.reduce(
+      (sum, v) => sum + v.totalWeightKg,
+      0
+    );
 
     return provinces.map((prov) => {
-      const pVisits = scopedVisits.filter((v) => v.province === prov);
+      const pVisits = visitsMatchingNonProvinceFilters.filter((v) => v.province === prov);
       const visitsCount = pVisits.length;
       const visitShare = totalVisits > 0 ? (visitsCount / totalVisits) * 100 : 0;
-      
-      const totalWeightKg = pVisits.reduce((sum, v) => sum + v.totalWeightKg, 0);
+
+      const weightKg = pVisits.reduce((sum, v) => sum + v.totalWeightKg, 0);
+      const weightShare = totalAllWeight > 0 ? (weightKg / totalAllWeight) * 100 : 0;
       const availableItemsCount = pVisits.reduce((sum, v) => sum + v.totalItemsCount, 0);
-      const unavailableItemsCount = pVisits.reduce((sum, v) => sum + (v.unavailableItems?.length || 0), 0);
+      const unavailableItemsCount = pVisits.reduce(
+        (sum, v) => sum + (v.unavailableItems?.length || 0),
+        0
+      );
       const shopsCount = new Set(pVisits.map((v) => v.customerName)).size;
 
       const categoryMap: Record<string, number> = {};
@@ -227,99 +290,95 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
         province: prov,
         visitsCount,
         visitShare,
-        totalWeightKg,
+        weightKg,
+        weightShare,
         availableItemsCount,
         unavailableItemsCount,
         shopsCount,
         topCategories,
       };
     });
-  }, [scopedVisits]);
+  }, [visitsMatchingNonProvinceFilters]);
 
   if (!currentUser) return null;
 
-  const handleConfirmDelete = async () => {
-    if (!confirmDeleteVisit) return;
-    setIsDeleting(true);
-    setDeleteError(null);
-    const res = await deleteVisit(confirmDeleteVisit.id);
-    setIsDeleting(false);
-    if (!res.ok) {
-      setDeleteError(res.error || 'تعذر حذف الزيارة');
-      return;
-    }
-    setConfirmDeleteVisit(null);
-  };
-
   return (
-    <div className="space-y-3 sm:space-y-6">
-      {/* Dashboard Header */}
-      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-700 mb-1">
-            <BarChart2 className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {currentUser.role === 'sales_manager'
-                ? `متابعة قطاع محافظة ${currentUser.province}`
-                : 'لوحة المتابعة اللحظية الموحدة (منطقة SDA)'}
-            </span>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Executive Header + Integrated Filter Bar */}
+      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-5 space-y-3.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-indigo-800 dark:text-indigo-400">
+              <BarChart2 className="w-4 h-4 shrink-0" />
+              <span>
+                {currentUser.role === 'sales_manager'
+                  ? `قطاع محافظة ${currentUser.province}`
+                  : 'لوحة المتابعة الموحدة · منطقة SDA'}
+              </span>
+              <span className="text-slate-300 dark:text-slate-600">·</span>
+              <span className="text-slate-600 dark:text-slate-300 font-bold tabular-nums">
+                {formatNumber(totalVisitsCount, 0)} زيارة معروضة
+              </span>
+            </div>
+            <h1 className="text-lg sm:text-2xl font-black text-slate-950 dark:text-slate-100 tracking-tight">
+              متابعة زيارات الزبائن وجرد الأصناف والأوزان
+            </h1>
           </div>
-          <h1 className="text-base sm:text-2xl font-black text-slate-900 tracking-tight">
-            متابعة زيارات الزبائن وجرد الأصناف والأوزان
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5 hidden sm:block">
-            {currentUser.role === 'sales_manager'
-              ? `متابعة زيارات مدير المبيعات وجرد الأصناف المتوفرة وغير المتوفرة في محافظة ${currentUser.province} فقط`
-              : 'متابعة لحظية شاملة لزيارات مدراء المبيعات وجرد المحلات عبر تكريت، الأنبار، وديالى'}
-          </p>
-        </div>
-      </div>
 
-      {/* Quick Filters Bar (Collapsible on Mobile) */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setShowMobileFilters((prev) => !prev)}
-            className="sm:hidden flex items-center gap-1.5 min-h-[38px] px-2 font-bold text-slate-800 cursor-pointer"
-          >
-            <Filter className="w-4 h-4 text-indigo-600" />
-            <span>تصفية الزيارات المعروضة</span>
-            <span className="text-[11px] text-indigo-600 font-black">
-              ({showMobileFilters ? 'إخفاء الفلاتر' : 'إظهار الفلاتر'})
-            </span>
-          </button>
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((prev) => !prev)}
+              className="sm:hidden min-h-[44px] flex-1 px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Filter className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />
+                <span>تصفية البيانات</span>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-indigo-700 text-white text-[10px] tabular-nums">
+                    {formatNumber(activeFilterCount, 0)}
+                  </span>
+                )}
+              </span>
+              {showMobileFilters ? (
+                <ChevronUp className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              )}
+            </button>
 
-          <span className="hidden sm:flex font-bold text-slate-700 items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-indigo-600" />
-            <span>تصفية الزيارات المعروضة</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="min-h-[36px] px-2.5 text-[11px] text-slate-600 hover:text-indigo-600 font-bold flex items-center gap-1 cursor-pointer rounded-lg hover:bg-slate-50"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>إعادة ضبط</span>
-          </button>
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800 rounded-xl flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>مسح الفلاتر ({formatNumber(activeFilterCount, 0)})</span>
+              </button>
+            )}
+          </div>
         </div>
 
+        {/* Filter Controls */}
         <div
           className={`${
             showMobileFilters ? 'grid' : 'hidden sm:grid'
-          } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-slate-100 text-xs`}
+          } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs`}
         >
           {/* Province Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">المحافظة</label>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">المحافظة</label>
             {canViewAllProvinces ? (
               <select
                 value={filters.province}
                 onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, province: e.target.value as Province | 'all' }))
+                  setFilters((prev) => ({
+                    ...prev,
+                    province: e.target.value as Province | 'all',
+                  }))
                 }
-                className="w-full min-h-[42px] sm:min-h-[36px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-800"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
               >
                 <option value="all">كافة المحافظات (3)</option>
                 <option value="تكريت">محافظة تكريت</option>
@@ -327,7 +386,7 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
                 <option value="ديالى">محافظة ديالى</option>
               </select>
             ) : (
-              <div className="min-h-[42px] sm:min-h-[36px] flex items-center px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-xl sm:rounded-lg font-bold text-slate-800 text-xs">
+              <div className="min-h-[44px] sm:min-h-[38px] flex items-center px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-slate-800 dark:text-slate-200 text-xs">
                 محافظة {currentUser.province} (مقفلة)
               </div>
             )}
@@ -335,7 +394,7 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
 
           {/* Date Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">الفترة الزمنية</label>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">الفترة الزمنية</label>
             <select
               value={filters.dateFilter}
               onChange={(e) =>
@@ -344,7 +403,7 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
                   dateFilter: e.target.value as typeof filters.dateFilter,
                 }))
               }
-              className="w-full min-h-[42px] sm:min-h-[36px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-800"
+              className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
             >
               <option value="all">كافة التواريخ</option>
               <option value="today">اليوم فقط</option>
@@ -356,13 +415,13 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
 
           {/* Sales Manager Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">مدير المبيعات</label>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">مدير المبيعات</label>
             <select
               value={filters.managerId}
               onChange={(e) =>
                 setFilters((prev) => ({ ...prev, managerId: e.target.value }))
               }
-              className="w-full min-h-[42px] sm:min-h-[36px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-800"
+              className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
             >
               <option value="">كافة مدراء المبيعات</option>
               {scopedUsers
@@ -377,15 +436,18 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
 
           {/* Store Type Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">نوع المحل</label>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">نوع المحل</label>
             <select
               value={filters.storeType || 'all'}
               onChange={(e) =>
-                setFilters((prev) => ({ ...prev, storeType: e.target.value as StoreType | 'all' }))
+                setFilters((prev) => ({
+                  ...prev,
+                  storeType: e.target.value as StoreType | 'all',
+                }))
               }
-              className="w-full min-h-[42px] sm:min-h-[36px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-lg text-xs font-semibold text-slate-800"
+              className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
             >
-              <option value="all">كافة الأنواع (الكل)</option>
+              <option value="all">كافة الأنواع</option>
               <option value="جملة">جملة</option>
               <option value="مفرد">مفرد</option>
               <option value="مول">مول</option>
@@ -394,441 +456,499 @@ export const Dashboard: React.FC<Props> = ({ onOpenNewVisit, onOpenReports }) =>
 
           {/* Search query */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">بحث عام</label>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">بحث سريع</label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={filters.searchQuery}
-                onChange={(e) => setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))}
-                placeholder="اسم المحل، مدير المبيعات..."
-                className="w-full min-h-[42px] sm:min-h-[36px] pr-8 pl-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-lg text-xs outline-none"
+                onChange={(e) =>
+                  setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))
+                }
+                placeholder="اسم المحل، المسؤول، المدير..."
+                className="w-full min-h-[44px] sm:min-h-[38px] pr-8 pl-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
               />
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Primary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 tabular-nums">
-        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-indigo-700 truncate">إجمالي الوزن المجرد</div>
-            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5 sm:mt-1 truncate">
-              {formatWeight(totalWeightKg).text}
+      {/* Primary KPI Grid: 2x2 on Mobile, 4x1 on Laptop */}
+      <section
+        aria-label="المؤشرات الرئيسية"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums"
+      >
+        {/* KPI 1: Total Net Weight */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between">
+          <div className="h-1 bg-indigo-700 dark:bg-indigo-500" />
+          <div className="p-3.5 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 leading-snug">
+                إجمالي الوزن المجرد
+              </span>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                <Package className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
-              مجموع أوزان الأصناف المتوفرة
+
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-slate-100 leading-none">
+                {weightMetrics.primaryValue}
+              </span>
+              <span className="text-xs sm:text-sm font-black text-indigo-800 dark:text-indigo-300">
+                {weightMetrics.primaryUnit}
+              </span>
             </div>
-          </div>
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <Package className="w-4 h-4 sm:w-6 sm:h-6" />
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-400">
+              <span>{weightMetrics.secondaryExact}</span>
+              <span className="text-indigo-800 dark:text-indigo-300 hidden sm:inline">
+                {formatNumber(avgWeightPerVisit, 1)} كغم/زيارة
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-600 truncate">زيارات الجرد</div>
-            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5 sm:mt-1">
-              {formatNumber(totalVisitsCount, 0)} زيارة
+        {/* KPI 2: Visits Count */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between">
+          <div className="h-1 bg-emerald-700 dark:bg-emerald-500" />
+          <div className="p-3.5 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 leading-snug">
+                زيارات الجرد الموثقة
+              </span>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
-              مسجلة في النظام وموثقة
+
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-slate-100 leading-none">
+                {formatNumber(totalVisitsCount, 0)}
+              </span>
+              <span className="text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-300">زيارة</span>
             </div>
-          </div>
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-4 h-4 sm:w-6 sm:h-6" />
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-400 leading-snug">
+              مفرد {formatNumber(storeMix.counts['مفرد'], 0)} · جملة{' '}
+              {formatNumber(storeMix.counts['جملة'], 0)} · مول{' '}
+              {formatNumber(storeMix.counts['مول'], 0)}
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-600 truncate">المحلات المزارة</div>
-            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5 sm:mt-1">
-              {formatNumber(uniqueShopsCount, 0)} محل
+        {/* KPI 3: Unique Visited Stores */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between">
+          <div className="h-1 bg-amber-600 dark:bg-amber-500" />
+          <div className="p-3.5 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 leading-snug">
+                المحلات المزارة
+              </span>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
-              جملة، مفرد، ومولات مزارة
+
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-slate-100 leading-none">
+                {formatNumber(uniqueShopsCount, 0)}
+              </span>
+              <span className="text-xs sm:text-sm font-black text-amber-800 dark:text-amber-300">محل</span>
             </div>
-          </div>
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-            <Store className="w-4 h-4 sm:w-6 sm:h-6" />
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-400 flex items-center justify-between gap-2">
+              <span>متوسط {formatNumber(avgItemsPerVisit, 0)} قطعة/زيارة</span>
+              {storeMix.gradedCount > 0 && (
+                <span className="text-amber-800 dark:text-amber-300 hidden sm:inline">
+                  ممتاز: {formatNumber(storeMix.grades['ممتاز'], 0)}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-600 truncate">إجمالي القطع</div>
-            <div className="text-base sm:text-2xl font-black text-slate-900 mt-0.5 sm:mt-1">
-              {formatNumber(totalItemsCount, 0)} قطعة
+        {/* KPI 4: Available & Unavailable Items Overview */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between">
+          <div className="h-1 bg-violet-700 dark:bg-violet-500" />
+          <div className="p-3.5 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 leading-snug">
+                إجمالي القطع
+              </span>
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
-              متوسط {formatNumber(avgWeightPerVisit, 1)} كغم لكل زيارة
+
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-slate-100 leading-none">
+                {formatNumber(totalItemsCount, 0)}
+              </span>
+              <span className="text-xs sm:text-sm font-black text-violet-800 dark:text-violet-300">قطعة</span>
             </div>
-          </div>
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-4 h-4 sm:w-6 sm:h-6" />
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-bold">
+              <span className="text-emerald-800 dark:text-emerald-300">
+                التوفر {formatNumber(availabilityRate, 0)}%
+              </span>
+              <span className="text-rose-700 dark:text-rose-400 flex items-center gap-1">
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span>نواقص {formatNumber(totalUnavailableCount, 0)}</span>
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Interactive Province Analytics & Charts */}
-      {canViewAllProvinces && (
-        <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div>
-              <h3 className="font-black text-sm sm:text-base text-slate-900 flex items-center gap-1.5">
-                <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 shrink-0" />
-                <span>الرسوم البيانية وتحليلات المحافظات (تكريت، الأنبار، ديالى)</span>
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                إحصائيات تفاعلية لنسب الزيارات، الأصناف المتوفرة، وغير المتوفرة
-              </p>
+      {/* Main Analytics Layout: Categories & Sales Managers side-by-side on Laptop */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        {/* Category Inventory Weight Share (7 cols on Desktop) */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-black text-sm sm:text-base text-slate-950 dark:text-slate-100">
+                  توزيع الأصناف حسب الوزن والكمية
+                </h2>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  اضغط على أي صنف لتصفية لوحة المتابعة حسب الصنف
+                </p>
+              </div>
             </div>
-            <span className="hidden sm:inline-block text-xs px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 font-black border border-indigo-200 shrink-0">
-              تحديث لحظي
-            </span>
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 tabular-nums">
-            {provinceStatistics.map((stat) => {
-              const totalItems = stat.availableItemsCount + stat.unavailableItemsCount;
-              const availRatio = totalItems > 0 ? (stat.availableItemsCount / totalItems) * 100 : 100;
-              const unavailRatio = totalItems > 0 ? (stat.unavailableItemsCount / totalItems) * 100 : 0;
-
-              return (
-                <div
-                  key={stat.province}
-                  className="bg-slate-50/90 border border-slate-200 rounded-2xl p-3.5 sm:p-5 space-y-3 shadow-xs hover:border-indigo-300 transition-all"
+            <div className="flex items-center gap-2 tabular-nums">
+              {filters.category && (
+                <button
+                  type="button"
+                  onClick={() => setFilters((prev) => ({ ...prev, category: '' }))}
+                  className="min-h-[32px] px-2.5 py-1 bg-indigo-700 text-white rounded-lg text-[11px] font-black cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs sm:text-sm shrink-0">
-                        {stat.province[0]}
+                  إلغاء تحديد: {filters.category} ×
+                </button>
+              )}
+              <span className="text-xs font-black text-indigo-900 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 rounded-lg">
+                {formatNumber(categoryStats.length, 0)} صنف
+              </span>
+            </div>
+          </div>
+
+          {categoryStats.length > 0 ? (
+            <div className="space-y-2 max-h-[360px] overflow-y-auto pl-0.5 tabular-nums">
+              {categoryStats.map((cat, idx) => {
+                const isSelected = filters.category === cat.category;
+                return (
+                  <button
+                    key={cat.category}
+                    type="button"
+                    onClick={() =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        category: isSelected ? '' : cat.category,
+                      }))
+                    }
+                    className={`w-full text-right p-3 rounded-xl border transition-colors cursor-pointer space-y-2 ${
+                      isSelected
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 dark:border-indigo-400'
+                        : 'bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100/80 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-black flex items-center justify-center shrink-0">
+                          {formatNumber(idx + 1, 0)}
+                        </span>
+                        <span className="font-black text-xs sm:text-sm text-slate-950 dark:text-slate-100 truncate">
+                          {cat.category}
+                        </span>
                       </div>
-                      <div>
-                        <h4 className="font-black text-xs sm:text-base text-slate-900">
-                          محافظة {stat.province}
-                        </h4>
-                        <span className="text-[10px] sm:text-[11px] text-slate-500">
-                          {formatNumber(stat.shopsCount, 0)} محل مسجل
+
+                      <div className="flex items-center gap-2 shrink-0 text-xs">
+                        <span className="font-black text-indigo-900 dark:text-indigo-300">
+                          {formatNumber(cat.weightKg, 1)} كغم
+                        </span>
+                        <span className="text-slate-400 dark:text-slate-600">·</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300">
+                          {formatNumber(cat.qty, 0)} قطعة
+                        </span>
+                        <span className="w-11 text-left font-black text-slate-900 dark:text-slate-100">
+                          {formatNumber(cat.share, 0)}%
                         </span>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-black">
-                      {formatNumber(stat.visitShare, 1)}%
-                    </span>
-                  </div>
 
-                  {/* Visit Share Progress Bar */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-bold text-slate-700">
-                      <span>الزيارات الميدانية:</span>
-                      <span className="text-indigo-700">{formatNumber(stat.visitsCount, 0)} زيارة</span>
-                    </div>
-                    <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-indigo-600 h-full rounded-full transition-all"
-                        style={{ width: `${Math.min(100, stat.visitShare)}%` }}
+                        className={`h-full rounded-full transition-all ${
+                          isSelected ? 'bg-indigo-800 dark:bg-indigo-400' : 'bg-indigo-600 dark:bg-indigo-500'
+                        }`}
+                        style={{ width: `${Math.min(100, cat.share)}%` }}
                       />
                     </div>
-                  </div>
-
-                  {/* Available vs Unavailable Items Comparison */}
-                  <div className="space-y-1.5 pt-2 border-t border-slate-200/70 text-[11px]">
-                    <div className="font-black text-slate-900">
-                      مقارنة الأصناف (متوفرة / غير متوفرة):
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-emerald-700 font-bold flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
-                          <span>متوفرة:</span>
-                        </span>
-                        <strong className="text-emerald-900">
-                          {formatNumber(stat.availableItemsCount, 0)} قطعة
-                        </strong>
-                      </div>
-                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="bg-emerald-600 h-full rounded-full transition-all"
-                          style={{ width: `${availRatio}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="text-rose-700 font-bold flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-rose-600 inline-block" />
-                          <span>غير متوفرة:</span>
-                        </span>
-                        <strong className="text-rose-900">
-                          {formatNumber(stat.unavailableItemsCount, 0)} صنف
-                        </strong>
-                      </div>
-                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="bg-rose-600 h-full rounded-full transition-all"
-                          style={{ width: `${unavailRatio}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Weight & Top Categories */}
-                  <div className="pt-2 border-t border-slate-200/70 space-y-1 text-[11px]">
-                    <div className="flex justify-between text-slate-600">
-                      <span>إجمالي الوزن المجرد:</span>
-                      <strong className="text-slate-900">{formatWeight(stat.totalWeightKg).text}</strong>
-                    </div>
-                    {stat.topCategories.length > 0 && (
-                      <div className="text-[10px] text-slate-500 truncate">
-                        أبرز الأصناف: {stat.topCategories.map((c) => `${c.cat} (${formatNumber(c.qty, 0)})`).join(' · ')}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 2 Columns: Category Inventory Weight Share + Sales Managers Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-        <div className="lg:col-span-7 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3.5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <div>
-              <h3 className="font-bold text-xs sm:text-sm text-slate-900">
-                توفر الأصناف حسب الوزن المجرد (كغم)
-              </h3>
-              <p className="text-[10px] sm:text-[11px] text-slate-500">
-                ترتيب الأصناف الأكثر تواجداً وجرداً في محلات الزبائن
-              </p>
-            </div>
-            <span className="text-xs text-indigo-600 font-bold tabular-nums">
-              {formatNumber(categoryStats.length, 0)} أصناف
-            </span>
-          </div>
-
-          <div className="space-y-2 max-h-[320px] overflow-y-auto tabular-nums">
-            {categoryStats.map((cat) => (
-              <div
-                key={cat.category}
-                className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex-1">
-                  <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
-                    <span>{cat.category}</span>
-                    <span className="font-mono text-indigo-700 text-[11px]">
-                      {formatNumber(cat.weightKg, 1)} كغم ({formatNumber(cat.qty, 0)} قطعة)
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-indigo-600 h-full rounded-full"
-                      style={{ width: `${Math.min(100, cat.share)}%` }}
-                    />
-                  </div>
-                </div>
-                <span className="text-[10px] text-slate-400 font-mono w-8 text-left">
-                  {formatNumber(cat.share, 0)}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Sales Managers Activity Ranking */}
-        <div className="lg:col-span-5 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-3.5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <div>
-              <h3 className="font-bold text-xs sm:text-sm text-slate-900">
-                {currentUser.role === 'sales_manager'
-                  ? `نشاط مدير مبيعات قطاع ${currentUser.province}`
-                  : 'نشاط مدراء المبيعات'}
-              </h3>
-              <p className="text-[10px] sm:text-[11px] text-slate-500">
-                ترتيب مدراء المبيعات حسب إجمالي الأوزان والزيارات
-              </p>
-            </div>
-            <span className="text-xs font-bold text-slate-600 tabular-nums">
-              {formatNumber(managerRankings.length, 0)} مدراء
-            </span>
-          </div>
-
-          <div className="space-y-2 max-h-[320px] overflow-y-auto tabular-nums">
-            {managerRankings.map((mgr, idx) => (
-              <div
-                key={`${mgr.name}-${idx}`}
-                className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-[11px] shrink-0">
-                    {formatNumber(idx + 1, 0)}
-                  </span>
-                  <div>
-                    <div className="font-bold text-slate-900">{mgr.name}</div>
-                    <div className="text-[10px] text-slate-400">
-                      {mgr.province} · {formatNumber(mgr.visits, 0)} زيارة
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-left font-mono">
-                  <div className="font-black text-indigo-700 text-xs">
-                    {formatWeight(mgr.weightKg).text}
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    {formatNumber(mgr.items, 0)} قطعة · غير متوفر: {formatNumber(mgr.unavailable, 0)}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Visits Section (Instant Preview for Latest 2 Visits) */}
-      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="font-black text-sm sm:text-base text-slate-900 tabular-nums">
-              سجل زيارات وجرد الزبائن الأحدث ({formatNumber(filteredVisits.length, 0)} زيارة)
-            </h3>
-            <p className="text-xs text-slate-500">
-              استعراض فوري مع إمكانية تنزيل تقرير أي زيارة بصيغة Excel (A4) أو PDF
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => exportVisitsToExcel(filteredVisits)}
-              className="w-full sm:w-auto min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl sm:rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              <span>تصدير القائمة كاملة إلى Excel (A4)</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Instant Preview for Latest 2 Visits */}
-        <div className="space-y-6 tabular-nums">
-          {filteredVisits.slice(0, 2).map((v, idx) => (
-            <div key={v.id} className="space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
-                <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                  <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs shrink-0">
-                    #{formatNumber(idx + 1, 0)}
-                  </span>
-                  <span className="truncate">تقرير زيارة: {v.customerName} ({v.date})</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => exportSingleVisitToExcel(v)}
-                    className="min-h-[38px] px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                    <span>تنزيل Excel</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenReports(v.customerName)}
-                    className="min-h-[38px] px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                  >
-                    <FileText className="w-4 h-4 shrink-0" />
-                    <span>طباعة PDF</span>
-                  </button>
-                </div>
-              </div>
-              <PrintableVisitReport visit={v} mode="preview" />
+                );
+              })}
             </div>
-          ))}
-          {filteredVisits.length === 0 && (
-            <div className="py-8 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-              لا توجد زيارات مسجلة تطابق الفلاتر الحالية.
+          ) : (
+            <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+              لا توجد أصناف مطابقة لمعايير التصفية الحالية.
             </div>
           )}
         </div>
-      </div>
 
-      {/* Confirm Delete Visit Modal (Branch Sales Manager only) */}
-      {confirmDeleteVisit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 text-right space-y-4">
-            <div className="flex items-center gap-2 text-rose-700">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h3 className="font-black text-sm text-slate-900">تأكيد حذف زيارة الزبون</h3>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              هل أنت متأكد من حذف زيارة الزبون{' '}
-              <strong className="text-slate-900">{confirmDeleteVisit.customerName}</strong> بتاريخ{' '}
-              <strong className="font-mono">{confirmDeleteVisit.date}</strong>؟ لا يمكن التراجع عن
-              هذا الإجراء.
-            </p>
-            {deleteError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs font-bold text-rose-700">
-                {deleteError}
+        {/* Sales Managers Performance Ranking (5 cols on Desktop) */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
               </div>
-            )}
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => {
-                  setConfirmDeleteVisit(null);
-                  setDeleteError(null);
-                }}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={handleConfirmDelete}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer disabled:opacity-60"
-              >
-                {isDeleting ? 'جاري الحذف...' : 'تأكيد حذف الزيارة'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Visit Modal */}
-      {editingVisit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full my-6 max-h-[92dvh] flex flex-col text-right overflow-hidden min-w-0">
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/80">
-              <div className="min-w-0">
-                <h3 className="font-black text-base text-slate-900 truncate">
-                  تعديل زيارة ({editingVisit.customerName})
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  تاريخ الزيارة: {editingVisit.date} · مدير المبيعات: {editingVisit.managerName}
+              <div>
+                <h2 className="font-black text-sm sm:text-base text-slate-950 dark:text-slate-100">
+                  {currentUser.role === 'sales_manager'
+                    ? `أداء قطاع ${currentUser.province}`
+                    : 'ترتيب مدراء المبيعات'}
+                </h2>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  حسب إجمالي الأوزان المجردة والزيارات الميدانية
                 </p>
               </div>
+            </div>
+            <span className="text-xs font-black text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-lg tabular-nums">
+              {formatNumber(managerRankings.length, 0)} مدير
+            </span>
+          </div>
+
+          {managerRankings.length > 0 ? (
+            <div className="space-y-2.5 max-h-[360px] overflow-y-auto pl-0.5 tabular-nums">
+              {managerRankings.map((mgr, idx) => {
+                const isSelectedMgr = filters.managerId === mgr.id;
+                const isLeader = idx === 0 && mgr.weightKg > 0;
+                return (
+                  <button
+                    key={mgr.id}
+                    type="button"
+                    onClick={() =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        managerId: isSelectedMgr ? '' : mgr.id,
+                      }))
+                    }
+                    className={`w-full text-right p-3 rounded-xl border transition-colors cursor-pointer space-y-2 ${
+                      isSelectedMgr
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 dark:border-indigo-400'
+                        : 'bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100/80 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-xl flex items-center justify-center font-black text-xs shrink-0 border ${
+                            isLeader
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {isLeader ? <Award className="w-4 h-4" /> : formatNumber(idx + 1, 0)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-black text-xs sm:text-sm text-slate-950 dark:text-slate-100 truncate">
+                            {mgr.name}
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                            {mgr.province} · {formatNumber(mgr.visits, 0)} زيارة ·{' '}
+                            {formatNumber(mgr.shopsCount, 0)} محل
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-left shrink-0">
+                        <div className="font-black text-xs sm:text-sm text-indigo-900 dark:text-indigo-300">
+                          {formatWeight(mgr.weightKg).text}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                          {formatNumber(mgr.items, 0)} قطعة ·{' '}
+                          <span className="text-rose-700 dark:text-rose-400">
+                            نقص {formatNumber(mgr.unavailable, 0)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          isLeader ? 'bg-amber-600 dark:bg-amber-500' : 'bg-indigo-700 dark:bg-indigo-500'
+                        }`}
+                        style={{ width: `${Math.min(100, mgr.relativeShare)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+              لا توجد بيانات مدراء مبيعات متاحة.
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Cross-Province Comparison Section (Super Admin & SDA Manager) */}
+      {canViewAllProvinces && (
+        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-black text-sm sm:text-base text-slate-950 dark:text-slate-100">
+                  مقارنة أداء المحافظات (تكريت · الأنبار · ديالى)
+                </h2>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  اضغط على بطاقة المحافظة لتصفية لوحة المتابعة أو استعراض حصتها من الوزن والزيارات
+                </p>
+              </div>
+            </div>
+            {filters.province !== 'all' && (
               <button
                 type="button"
-                onClick={() => setEditingVisit(null)}
-                aria-label="إغلاق نافذة التعديل"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors shrink-0 cursor-pointer"
+                onClick={() => setFilters((prev) => ({ ...prev, province: 'all' }))}
+                className="min-h-[34px] px-3 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-black cursor-pointer self-start sm:self-auto"
               >
-                <X className="w-5 h-5" />
+                عرض كافة المحافظات
               </button>
-            </div>
-            <div className="p-4 sm:p-6 overflow-y-auto">
-              <VisitLogger
-                initialVisit={editingVisit}
-                onVisitSaved={() => setEditingVisit(null)}
-                onCancelEdit={() => setEditingVisit(null)}
-              />
-            </div>
+            )}
           </div>
-        </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 tabular-nums">
+            {provinceStatistics.map((stat) => {
+              const totalChecks = stat.availableItemsCount + stat.unavailableItemsCount;
+              const availRatio =
+                totalChecks > 0 ? (stat.availableItemsCount / totalChecks) * 100 : 100;
+              const isSelectedProvince = filters.province === stat.province;
+
+              return (
+                <button
+                  key={stat.province}
+                  type="button"
+                  onClick={() =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      province: isSelectedProvince ? 'all' : stat.province,
+                    }))
+                  }
+                  className={`text-right rounded-2xl p-4 border transition-all cursor-pointer flex flex-col justify-between gap-3.5 ${
+                    isSelectedProvince
+                      ? 'bg-indigo-50/70 dark:bg-indigo-950/60 border-indigo-600 dark:border-indigo-400'
+                      : 'bg-slate-50/70 dark:bg-slate-800/70 hover:bg-slate-100/70 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-500'
+                  }`}
+                >
+                  {/* Province Header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                          isSelectedProvince
+                            ? 'bg-indigo-700 text-white'
+                            : 'bg-slate-900 dark:bg-slate-700 text-white'
+                        }`}
+                      >
+                        {stat.province[0]}
+                      </div>
+                      <div>
+                        <h3 className="font-black text-sm sm:text-base text-slate-950 dark:text-slate-100">
+                          محافظة {stat.province}
+                        </h3>
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                          {formatNumber(stat.shopsCount, 0)} محل ·{' '}
+                          {formatNumber(stat.visitsCount, 0)} زيارة
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-left">
+                      <div className="text-xs font-black text-indigo-900 dark:text-indigo-300">
+                        {formatNumber(stat.weightShare, 1)}%
+                      </div>
+                      <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">حصة الوزن</div>
+                    </div>
+                  </div>
+
+                  {/* Key Metrics Mini-Grid */}
+                  <div className="grid grid-cols-3 gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5">
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">الوزن</div>
+                      <div className="text-xs font-black text-slate-950 dark:text-slate-100 mt-0.5">
+                        {formatNumber(stat.weightKg, 0)} كغم
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">المتوفر</div>
+                      <div className="text-xs font-black text-emerald-900 dark:text-emerald-300 mt-0.5">
+                        {formatNumber(stat.availableItemsCount, 0)} قطعة
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-rose-700 dark:text-rose-400">النواقص</div>
+                      <div className="text-xs font-black text-rose-900 dark:text-rose-300 mt-0.5">
+                        {formatNumber(stat.unavailableItemsCount, 0)} صنف
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Progress Indicators */}
+                  <div className="space-y-2 text-[11px] font-bold">
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-slate-700 dark:text-slate-300">
+                        <span>حصة الزيارات</span>
+                        <span className="font-black text-indigo-900 dark:text-indigo-300">
+                          {formatNumber(stat.visitShare, 1)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-indigo-700 dark:bg-indigo-500 h-full rounded-full"
+                          style={{ width: `${Math.min(100, stat.visitShare)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-slate-700 dark:text-slate-300">
+                        <span>مؤشر التوفر مقابل النقص</span>
+                        <span className="font-black text-emerald-900 dark:text-emerald-300">
+                          {formatNumber(availRatio, 0)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-rose-200 dark:bg-rose-950/70 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-emerald-700 dark:bg-emerald-500 h-full rounded-full"
+                          style={{ width: `${Math.min(100, availRatio)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Top Categories */}
+                  {stat.topCategories.length > 0 && (
+                    <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 text-[11px] font-semibold text-slate-700 dark:text-slate-300 leading-relaxed">
+                      <span className="font-black text-slate-900 dark:text-slate-100">الأكثر حضوراً: </span>
+                      {stat.topCategories
+                        .map((c) => `${c.cat} (${formatNumber(c.qty, 0)})`)
+                        .join(' · ')}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );

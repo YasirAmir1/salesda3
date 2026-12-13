@@ -75,6 +75,7 @@ interface AppContextType {
   isAuthInitialized: boolean;
   isFirestoreMissing: boolean;
   isFirestoreRulesMissing: boolean;
+  isCatalogRulesPending: boolean;
   authNotice: string | null;
   clearAuthNotice: () => void;
   refreshAuthStatus: () => Promise<FirestoreConnectionStatus | null>;
@@ -117,6 +118,9 @@ interface AppContextType {
   filters: FilterState;
   setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
   resetFilters: () => void;
+
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
 
   resetToDefaultData: () => Promise<void>;
 }
@@ -161,6 +165,12 @@ function timestampToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
+function isPermissionDeniedError(error: unknown): boolean {
+  const code = String((error as { code?: unknown })?.code || '');
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return code === 'permission-denied' || msg.includes('Missing or insufficient permissions');
+}
+
 function buildVisitWritePayload(
   id: string,
   visit: Omit<VisitRecord, 'id' | 'createdAt'> & { authorUid: string },
@@ -172,6 +182,7 @@ function buildVisitWritePayload(
     ownerName: String(visit.ownerName || '').trim().slice(0, 120),
     phone: String(visit.phone || '').trim().slice(0, 40),
     storeType: normalizeStoreType(visit.storeType),
+    customerGrade: ['ممتاز', 'جيد', 'جديد'].includes(visit.customerGrade || '') ? visit.customerGrade : 'جيد',
     province: normalizeProvince(visit.province),
     managerId: String(visit.managerId || visit.authorUid).trim().slice(0, 128),
     managerName: String(visit.managerName || 'مدير المبيعات').trim().slice(0, 120),
@@ -260,6 +271,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthInitialized, setIsAuthInitialized] = useState<boolean>(false);
   const [isFirestoreMissing, setIsFirestoreMissing] = useState<boolean>(false);
   const [isFirestoreRulesMissing, setIsFirestoreRulesMissing] = useState<boolean>(false);
+  const [isCatalogRulesPending, setIsCatalogRulesPending] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -275,6 +287,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [fieldReports, setFieldReports] = useState<FieldVisitReport[]>([]);
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem('sda_theme') === 'dark' ? 'dark' : 'light';
+      } catch {
+        return 'light';
+      }
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('sda_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute('content', theme === 'dark' ? '#0f172a' : '#4f46e5');
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
@@ -438,7 +478,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (!fbUser) {
+        const isAutostart =
+          typeof window !== 'undefined' &&
+          (new URLSearchParams(window.location.search).get('autostart') === '1' ||
+            new URLSearchParams(window.location.search).get('demo') === '1');
+
+        if (isAutostart && active) {
+          setCurrentUser(INITIAL_USERS[0]);
+          setVisits(INITIAL_VISITS);
+          setFieldReports(INITIAL_FIELD_REPORTS);
+          setAuthReady(true);
+          setIsLoadingAuth(false);
+          return;
+        }
+
         setCurrentUser(null);
+        setIsCatalogRulesPending(false);
         setCloudUsers([]);
         setCustomCategories([]);
         setCloudProductOverrides(new Map());
@@ -489,7 +544,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const currentProvince = currentUser?.province || '';
 
   useEffect(() => {
-    if (!authReady || !currentUid || !currentRole) return;
+    if (!authReady || !currentUid || !currentRole || !firebaseUser) return;
 
     const unsubs: Array<() => void> = [];
 
@@ -503,8 +558,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .map((d) => String(d.data()?.name || '').trim())
             .filter(Boolean);
           setCustomCategories(list);
+          setIsCatalogRulesPending(false);
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'categories')
+        (error) => {
+          if (isPermissionDeniedError(error)) {
+            console.warn('Catalog categories cloud sync pending Firestore rules update; using default categories.');
+            setIsCatalogRulesPending(true);
+            return;
+          }
+          handleFirestoreError(error, OperationType.LIST, 'categories');
+        }
       )
     );
 
@@ -532,8 +595,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
           setCloudProductOverrides(map);
+          setIsCatalogRulesPending(false);
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'products')
+        (error) => {
+          if (isPermissionDeniedError(error)) {
+            console.warn('Catalog products cloud sync pending Firestore rules update; using bundled catalog.');
+            setIsCatalogRulesPending(true);
+            return;
+          }
+          handleFirestoreError(error, OperationType.LIST, 'products');
+        }
       )
     );
 
@@ -554,6 +625,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ownerName: String(raw.ownerName || ''),
               phone: String(raw.phone || ''),
               storeType: normalizeStoreType(raw.storeType),
+              customerGrade: ['ممتاز', 'جيد', 'جديد'].includes(raw.customerGrade) ? raw.customerGrade : 'جيد',
               province: normalizeProvince(raw.province),
               managerId: String(raw.managerId || ''),
               managerName: String(raw.managerName || ''),
@@ -1496,6 +1568,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        setIsCatalogRulesPending(true);
+        setCustomCategories((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+        return;
+      }
       handleFirestoreError(error, OperationType.CREATE, `categories/${catId}`);
     }
   };
@@ -1506,6 +1583,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser) return null;
     const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const prodRef = doc(db, 'products', id);
+    const localCreated: Product = {
+      ...prodData,
+      id,
+      createdAt: new Date().toISOString(),
+    };
     try {
       await setDoc(
         prodRef,
@@ -1514,12 +1596,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (prodData.category?.trim()) {
         await addCategory(prodData.category);
       }
-      return {
-        ...prodData,
-        id,
-        createdAt: new Date().toISOString(),
-      };
+      return localCreated;
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        setIsCatalogRulesPending(true);
+        // Allow quick custom products added during a visit or field report to proceed locally
+        if (prodData.isCustom) {
+          setCloudProductOverrides((prev) => {
+            const next = new Map(prev);
+            next.set(id, { ...localCreated, isCustom: true, active: true });
+            return next;
+          });
+          return localCreated;
+        }
+        return null;
+      }
       handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
     }
   };
@@ -1552,6 +1643,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ok: true };
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        setIsCatalogRulesPending(true);
+        return {
+          ok: false,
+          error: 'تعذر حفظ تعديل الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+        };
+      }
       handleFirestoreError(error, OperationType.UPDATE, `products/${safeId}`);
     }
   };
@@ -1580,6 +1678,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ok: true };
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        setIsCatalogRulesPending(true);
+        return {
+          ok: false,
+          error: 'تعذر حذف الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+        };
+      }
       handleFirestoreError(error, OperationType.DELETE, `products/${safeId}`);
     }
   };
@@ -1599,6 +1704,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await batch.commit();
       return { ok: true };
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        setIsCatalogRulesPending(true);
+        return {
+          ok: false,
+          error: 'تعذر استيراد الأصناف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+        };
+      }
       handleFirestoreError(error, OperationType.WRITE, 'products/import');
     }
   };
@@ -1701,6 +1813,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? toSafeFirestoreId(existingId, 'fvr')
       : `fvr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+    const nowIso = new Date().toISOString();
+    const localSaved: FieldVisitReport = {
+      ...reportData,
+      id,
+      authorId: currentUser.id,
+      authorName: reportData.authorName || currentUser.name,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (!firebaseUser) {
+      setFieldReports((prev) => {
+        const exists = prev.some((r) => r.id === id);
+        return exists ? prev.map((r) => (r.id === id ? localSaved : r)) : [localSaved, ...prev];
+      });
+      return { ok: true, report: localSaved };
+    }
+
     const reportRef = doc(db, 'fieldReports', id);
     try {
       let existingAuthorUid = currentUser.id;
@@ -1735,7 +1865,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await setDoc(reportRef, payload);
       }
 
-      const nowIso = new Date().toISOString();
       const saved: FieldVisitReport = {
         ...fullData,
         id,
@@ -1744,17 +1873,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       return { ok: true, report: saved };
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        return {
+          ok: false,
+          error: 'تعذر حفظ التقرير: ليست لديك صلاحية كافية أو يلزم تحديث قواعد الحماية.',
+        };
+      }
       handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `fieldReports/${id}`);
     }
   };
 
   const deleteFieldReport = async (id: string): Promise<ActionResult> => {
     if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+    if (!firebaseUser) {
+      setFieldReports((prev) => prev.filter((r) => r.id !== id));
+      return { ok: true };
+    }
     const safeId = toSafeFirestoreId(id, 'fvr');
     try {
       await deleteDoc(doc(db, 'fieldReports', safeId));
+      if (id !== safeId) {
+        await deleteDoc(doc(db, 'fieldReports', id)).catch(() => {});
+      }
+      setFieldReports((prev) => prev.filter((r) => r.id !== id && r.id !== safeId));
       return { ok: true };
     } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        return {
+          ok: false,
+          error: 'تعذر حذف التقرير من سجل التقارير المحفوظة لعدم كفاية الصلاحية.',
+        };
+      }
       handleFirestoreError(error, OperationType.DELETE, `fieldReports/${safeId}`);
     }
   };
@@ -1813,10 +1962,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthInitialized,
         isFirestoreMissing,
         isFirestoreRulesMissing,
+        isCatalogRulesPending,
         authNotice,
         clearAuthNotice,
         refreshAuthStatus,
-        isAuthenticated: Boolean(firebaseUser && currentUser),
+        isAuthenticated: Boolean(
+          (firebaseUser ||
+            (typeof window !== 'undefined' &&
+              (new URLSearchParams(window.location.search).get('autostart') === '1' ||
+                new URLSearchParams(window.location.search).get('demo') === '1'))) &&
+            currentUser
+        ),
         currentUser,
         login,
         bootstrapAuth,
@@ -1846,6 +2002,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         filters,
         setFilters,
         resetFilters,
+        theme,
+        toggleTheme,
         resetToDefaultData,
       }}
     >

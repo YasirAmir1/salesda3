@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { User, VisitRecord } from '../types';
 import {
+  getTodayLocalYYYYMMDD,
+} from './formatters';
+import {
   aggregateCustomerSummaries,
   buildCustomerInventoryDigest,
   calculateVisitTotals,
@@ -245,4 +248,10 @@ test('getVisitTotalPhotosCount and buildCustomerInventoryDigest aggregate availa
   assert.equal(digest.photoRows[0].section, 'available');
   assert.equal(digest.photoRows[1].section, 'unavailable');
   assert.equal(digest.photoRows[3].section, 'visit');
+});
+
+test('getTodayLocalYYYYMMDD formats local year, month, and day with zero padding', () => {
+  const sampleDate = new Date(2026, 2, 5, 23, 59, 59); // March 5, 2026 local time
+  assert.equal(getTodayLocalYYYYMMDD(sampleDate), '2026-03-05');
+  assert.match(getTodayLocalYYYYMMDD(), /^\d{4}-\d{2}-\d{2}$/);
 });

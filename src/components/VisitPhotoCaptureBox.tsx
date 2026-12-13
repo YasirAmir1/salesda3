@@ -19,34 +19,34 @@ interface VisitPhotoCaptureBoxProps {
 
 const ACCENT_MAP = {
   indigo: {
-    container: 'bg-indigo-50/40 border-indigo-200',
-    iconBg: 'bg-indigo-100 text-indigo-700',
-    titleText: 'text-indigo-950',
+    container: 'bg-indigo-50/40 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800/80',
+    iconBg: 'bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300',
+    titleText: 'text-indigo-950 dark:text-indigo-200',
     cameraBtn: 'bg-indigo-600 hover:bg-indigo-700 text-white',
-    uploadBtn: 'bg-white hover:bg-indigo-50 text-indigo-800 border-indigo-300',
-    badge: 'bg-indigo-100 text-indigo-800',
-    presetBtn: 'bg-white hover:bg-indigo-50 text-indigo-800 border-indigo-200',
-    focusRing: 'focus:border-indigo-500',
+    uploadBtn: 'bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700',
+    badge: 'bg-indigo-100 dark:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200',
+    presetBtn: 'bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800',
+    focusRing: 'focus:border-indigo-500 dark:focus:border-indigo-400',
   },
   rose: {
-    container: 'bg-rose-50/40 border-rose-200',
-    iconBg: 'bg-rose-100 text-rose-700',
-    titleText: 'text-rose-950',
+    container: 'bg-rose-50/40 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/80',
+    iconBg: 'bg-rose-100 dark:bg-rose-900/70 text-rose-700 dark:text-rose-300',
+    titleText: 'text-rose-950 dark:text-rose-200',
     cameraBtn: 'bg-rose-600 hover:bg-rose-700 text-white',
-    uploadBtn: 'bg-white hover:bg-rose-50 text-rose-800 border-rose-300',
-    badge: 'bg-rose-100 text-rose-800',
-    presetBtn: 'bg-white hover:bg-rose-50 text-rose-800 border-rose-200',
-    focusRing: 'focus:border-rose-500',
+    uploadBtn: 'bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-slate-700 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700',
+    badge: 'bg-rose-100 dark:bg-rose-900/70 text-rose-800 dark:text-rose-200',
+    presetBtn: 'bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-slate-700 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+    focusRing: 'focus:border-rose-500 dark:focus:border-rose-400',
   },
   emerald: {
-    container: 'bg-emerald-50/40 border-emerald-200',
-    iconBg: 'bg-emerald-100 text-emerald-700',
-    titleText: 'text-emerald-950',
+    container: 'bg-emerald-50/40 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/80',
+    iconBg: 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300',
+    titleText: 'text-emerald-950 dark:text-emerald-200',
     cameraBtn: 'bg-emerald-600 hover:bg-emerald-700 text-white',
-    uploadBtn: 'bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-300',
-    badge: 'bg-emerald-100 text-emerald-800',
-    presetBtn: 'bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-200',
-    focusRing: 'focus:border-emerald-500',
+    uploadBtn: 'bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700',
+    badge: 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200',
+    presetBtn: 'bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+    focusRing: 'focus:border-emerald-500 dark:focus:border-emerald-400',
   },
 } as const;
 
@@ -130,7 +130,7 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className={`text-xs font-black ${styles.titleText}`}>{title}</h3>
             </div>
-            <p className="text-[11px] text-slate-600 mt-0.5">{subtitle}</p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{subtitle}</p>
           </div>
         </div>
 
@@ -182,7 +182,7 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
       {uploadError && (
         <div
           role="alert"
-          className="p-2.5 bg-white border border-rose-300 rounded-lg text-xs font-bold text-rose-700 flex items-center gap-1.5"
+          className="p-2.5 bg-white dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-lg text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{uploadError}</span>
@@ -200,9 +200,9 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
           {photos.map((photo, idx) => (
             <div
               key={photo.id}
-              className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs flex flex-col"
+              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-2xs flex flex-col"
             >
-              <div className="relative bg-slate-100 aspect-[4/3] overflow-hidden">
+              <div className="relative bg-slate-100 dark:bg-slate-800 aspect-[4/3] overflow-hidden">
                 <img
                   src={photo.dataUrl}
                   alt={photo.caption || `${title} ${idx + 1}`}
@@ -216,7 +216,7 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
                   disabled={disabled}
                   onClick={() => handleRemovePhoto(photo.id)}
                   aria-label={`حذف الصورة ${idx + 1} من ${title}`}
-                  className="absolute top-2 left-2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white/95 hover:bg-rose-50 text-rose-600 border border-rose-200 shadow-xs cursor-pointer disabled:opacity-50"
+                  className="absolute top-2 left-2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white/95 dark:bg-slate-900/90 hover:bg-rose-50 dark:hover:bg-rose-950/70 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 shadow-xs cursor-pointer disabled:opacity-50"
                   title="حذف الصورة"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -225,7 +225,7 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
 
               <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                     وصف الصورة
                   </label>
                   <input
@@ -235,7 +235,7 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
                     value={photo.caption}
                     onChange={(e) => handleUpdateCaption(photo.id, e.target.value)}
                     placeholder="أدخل وصفاً مختصراً للصورة..."
-                    className={`w-full min-h-[42px] sm:min-h-[34px] px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl sm:rounded-lg text-sm sm:text-xs font-semibold text-slate-900 outline-none focus:bg-white ${styles.focusRing}`}
+                    className={`w-full min-h-[42px] sm:min-h-[34px] px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-sm sm:text-xs font-semibold text-slate-900 dark:text-slate-100 outline-none focus:bg-white dark:focus:bg-slate-800 ${styles.focusRing}`}
                   />
                 </div>
 
@@ -259,8 +259,8 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
           ))}
         </div>
       ) : (
-        <div className="p-4 bg-white/75 border border-dashed border-slate-300 rounded-lg text-center text-[11px] text-slate-500 flex items-center justify-center gap-2">
-          <ImageIcon className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="p-4 bg-white/75 dark:bg-slate-900/60 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2">
+          <ImageIcon className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
           <span>لم تتم إضافة صور لهذه الفقرة بعد — يمكنك التقاط صورة مباشرة أو اختيار صور من جهازك</span>
         </div>
       )}

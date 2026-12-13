@@ -65,20 +65,20 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
             data-store-report-page="true"
             className={pageCardClass}
           >
-            <div className="border-b-2 border-slate-900 pb-1.5 mb-2">
-              <div className="h-1 w-full bg-indigo-700 rounded-full mb-1.5" />
+            <div className="border-b-2 border-slate-950 pb-1.5 mb-2">
+              <div className="h-1 w-full bg-indigo-800 rounded-full mb-1.5" />
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2">
                   <img
                     src="/assets/aistudio/SDA_d8507cf2.JPG"
                     alt="شعار SDA"
-                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                    className="w-8 h-8 rounded-lg object-cover border border-slate-400 shrink-0"
                   />
                   <div>
-                    <div className="text-[9.5px] font-bold text-indigo-700 leading-tight">
+                    <div className="text-[9.5px] font-extrabold text-indigo-900 leading-tight">
                       تقارير المتابعة والزيارات الميدانية في منطقة (SDA)
                     </div>
-                    <div className="text-[10.5px] font-black text-slate-800 leading-tight">
+                    <div className="text-[10.5px] font-black text-slate-900 leading-tight">
                       تقرير زيارة مدير المبيعات الميداني
                     </div>
                     <h1 className="text-sm sm:text-base font-black text-slate-950 leading-tight">
@@ -86,19 +86,19 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     </h1>
                   </div>
                 </div>
-                <div className="text-left text-[9.5px] bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 space-y-0 shrink-0 tabular-nums">
+                <div className="text-left text-[9.5px] bg-slate-100 border border-slate-400 rounded-lg px-2.5 py-1 space-y-0 shrink-0 tabular-nums">
                   <div>
-                    <span className="text-slate-500">التاريخ: </span>
-                    <strong className="text-slate-900">{report.date}</strong>
+                    <span className="text-slate-700 font-semibold">التاريخ: </span>
+                    <strong className="text-slate-950 font-black">{report.date}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500">مُعدّ التقرير: </span>
-                    <strong className="text-slate-900">{report.authorName}</strong>
+                    <span className="text-slate-700 font-semibold">مُعدّ التقرير: </span>
+                    <strong className="text-slate-950 font-black">{report.authorName}</strong>
                   </div>
                 </div>
               </div>
             </div>
-            <div className="py-6 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-xl">
+            <div className="py-6 text-center text-xs font-semibold text-slate-700 border border-dashed border-slate-400 rounded-xl">
               لم تتم إضافة محلات لهذا التقرير بعد. أضف محلاً لعرض تقريره المنفصل في ورقة مستقلة.
             </div>
           </div>
@@ -125,8 +125,8 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                 }
               >
                 {/* Official Letterhead */}
-                <div className="border-b-2 border-slate-900 pb-1.5 mb-2 print-avoid-break">
-                  <div className="h-1 w-full bg-indigo-700 rounded-full mb-1.5" />
+                <div className="border-b-2 border-slate-950 pb-1.5 mb-2 print-avoid-break">
+                  <div className="h-1 w-full bg-indigo-800 rounded-full mb-1.5" />
                   <div
                     className={
                       mode === 'preview'
@@ -138,31 +138,31 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                       <img
                         src="/assets/aistudio/SDA_d8507cf2.JPG"
                         alt="شعار SDA"
-                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                        className="w-8 h-8 rounded-lg object-cover border border-slate-400 shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="text-[9.5px] font-bold text-indigo-700 leading-tight">
+                        <div className="text-[9.5px] font-extrabold text-indigo-900 leading-tight">
                           تقارير المتابعة والزيارات الميدانية في منطقة (SDA)
                         </div>
-                        <div className="text-[10.5px] font-black text-slate-800 leading-tight">
+                        <div className="text-[10.5px] font-black text-slate-900 leading-tight">
                           تقرير زيارة مدير المبيعات الميداني
                         </div>
                         <h1 className="text-sm sm:text-base font-black text-slate-950 leading-tight break-words">
                           {store.storeName}
                         </h1>
-                        <div className="text-[9.5px] text-slate-600 font-semibold mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                        <div className="text-[9.5px] text-slate-700 font-bold mt-0.5 flex flex-wrap items-center gap-x-1.5">
                           <span>
-                            الجولة: <strong className="text-slate-900">{report.title || 'تقرير الجولة الميدانية'}</strong>
+                            الجولة: <strong className="text-slate-950">{report.title || 'تقرير الجولة الميدانية'}</strong>
                           </span>
                           <span>·</span>
                           <span>
-                            المحافظة: <strong className="text-slate-900">{report.province}</strong>
+                            المحافظة: <strong className="text-slate-950">{report.province}</strong>
                           </span>
                           {report.routeName && (
                             <>
                               <span>·</span>
                               <span>
-                                المسار: <strong className="text-slate-900">{report.routeName}</strong>
+                                المسار: <strong className="text-slate-950">{report.routeName}</strong>
                               </span>
                             </>
                           )}
@@ -173,21 +173,21 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     <div
                       className={
                         mode === 'preview'
-                          ? 'text-right sm:text-left text-[9.5px] bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 flex flex-wrap sm:block items-center justify-between gap-x-3 gap-y-0.5 shrink-0 tabular-nums leading-snug'
-                          : 'text-left text-[9.5px] bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 space-y-0 shrink-0 tabular-nums leading-snug'
+                          ? 'text-right sm:text-left text-[9.5px] bg-slate-100 border border-slate-400 rounded-lg px-2.5 py-1 flex flex-wrap sm:block items-center justify-between gap-x-3 gap-y-0.5 shrink-0 tabular-nums leading-snug'
+                          : 'text-left text-[9.5px] bg-slate-100 border border-slate-400 rounded-lg px-2.5 py-1 space-y-0 shrink-0 tabular-nums leading-snug'
                       }
                     >
                       <div>
-                        <span className="text-slate-500">تاريخ الزيارة: </span>
-                        <strong className="text-slate-900">{resolved.visitDate}</strong>
+                        <span className="text-slate-700 font-semibold">تاريخ الزيارة: </span>
+                        <strong className="text-slate-950 font-black">{resolved.visitDate}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">مُعدّ التقرير: </span>
-                        <strong className="text-slate-900">{report.authorName}</strong>
+                        <span className="text-slate-700 font-semibold">مُعدّ التقرير: </span>
+                        <strong className="text-slate-950 font-black">{report.authorName}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">تقرير المحل: </span>
-                        <strong className="text-indigo-800">
+                        <span className="text-slate-700 font-semibold">تقرير المحل: </span>
+                        <strong className="text-indigo-950 font-black">
                           {formatNumber(storeIdx + 1, 0)} من {formatNumber(stores.length, 0)}
                         </strong>
                       </div>
@@ -196,42 +196,42 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                 </div>
 
                 {/* Section 1: بيانات المحل وتاريخ الزيارة */}
-                <div className="print-avoid-break mb-2 border border-slate-300 rounded-lg overflow-hidden bg-white">
-                  <div className="bg-slate-800 text-white px-2.5 py-1 text-[10px] font-black flex items-center justify-between gap-2">
+                <div className="print-avoid-break mb-2 border border-slate-400 rounded-lg overflow-hidden bg-white">
+                  <div className="bg-slate-900 text-white px-2.5 py-1 text-[10px] font-black flex items-center justify-between gap-2">
                     <span>أولاً: بيانات المحل وتاريخ الزيارة</span>
-                    <span className="text-[9px] font-bold text-indigo-200 tabular-nums">
+                    <span className="text-[9px] font-bold text-indigo-100 tabular-nums">
                       تاريخ الزيارة: {resolved.visitDate}
                     </span>
                   </div>
                   {mode === 'preview' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-3 text-[9.5px] leading-tight">
-                      <div className="px-2 py-1 border-b sm:border-l border-slate-200 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">اسم المحل / الزبون:</span>
+                      <div className="px-2 py-1 border-b sm:border-l border-slate-300 flex items-center justify-between gap-1.5">
+                        <span className="text-slate-700 font-bold">اسم المحل / الزبون:</span>
                         <strong className="text-slate-950 font-black">{store.storeName}</strong>
                       </div>
-                      <div className="px-2 py-1 border-b sm:border-l border-slate-200 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">نوع المحل:</span>
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-black whitespace-nowrap">
+                      <div className="px-2 py-1 border-b sm:border-l border-slate-300 flex items-center justify-between gap-1.5">
+                        <span className="text-slate-700 font-bold">نوع المحل:</span>
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 border border-indigo-400 text-indigo-950 font-black whitespace-nowrap">
                           {resolved.storeType}
                         </span>
                       </div>
-                      <div className="px-2 py-1 border-b border-slate-200 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">تاريخ الزيارة:</span>
-                        <strong className="text-slate-900 tabular-nums">{resolved.visitDate}</strong>
+                      <div className="px-2 py-1 border-b border-slate-300 flex items-center justify-between gap-1.5">
+                        <span className="text-slate-700 font-bold">تاريخ الزيارة:</span>
+                        <strong className="text-slate-950 font-black tabular-nums">{resolved.visitDate}</strong>
                       </div>
-                      <div className="px-2 py-1 border-b sm:border-b-0 sm:border-l border-slate-200 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">صاحب المحل / المسؤول:</span>
-                        <strong className="text-slate-900">{resolved.ownerName || 'غير محدد'}</strong>
+                      <div className="px-2 py-1 border-b sm:border-b-0 sm:border-l border-slate-300 flex items-center justify-between gap-1.5">
+                        <span className="text-slate-700 font-bold">صاحب المحل / المسؤول:</span>
+                        <strong className="text-slate-950 font-bold">{resolved.ownerName || 'غير محدد'}</strong>
                       </div>
-                      <div className="px-2 py-1 border-b sm:border-b-0 sm:border-l border-slate-200 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">رقم الهاتف:</span>
-                        <strong className="text-slate-800 tabular-nums" dir="ltr">
+                      <div className="px-2 py-1 border-b sm:border-b-0 sm:border-l border-slate-300 flex items-center justify-between gap-1.5">
+                        <span className="text-slate-700 font-bold">رقم الهاتف:</span>
+                        <strong className="text-slate-950 font-bold tabular-nums" dir="ltr">
                           {resolved.phone || 'غير مسجل'}
                         </strong>
                       </div>
                       <div className="px-2 py-1 flex items-center justify-between gap-1.5">
-                        <span className="text-slate-500 font-semibold">الحالة:</span>
-                        <strong className="text-indigo-900 text-[9px] text-left">
+                        <span className="text-slate-700 font-bold">الحالة:</span>
+                        <strong className="text-indigo-950 font-black text-[9px] text-left">
                           {statusBadges.length > 0 ? statusBadges.join(' · ') : 'زيارة متابعة'}
                         </strong>
                       </div>
@@ -240,46 +240,46 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     <table className="w-full text-[9.5px] border-collapse leading-tight">
                       <tbody>
                         <tr>
-                          <td className="px-2 py-1 border-b border-l border-slate-200 w-1/3">
+                          <td className="px-2 py-1 border-b border-l border-slate-300 w-1/3">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">اسم المحل / الزبون:</span>
+                              <span className="text-slate-700 font-bold">اسم المحل / الزبون:</span>
                               <strong className="text-slate-950 font-black">{store.storeName}</strong>
                             </div>
                           </td>
-                          <td className="px-2 py-1 border-b border-l border-slate-200 w-1/3">
+                          <td className="px-2 py-1 border-b border-l border-slate-300 w-1/3">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">نوع المحل:</span>
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-black whitespace-nowrap">
+                              <span className="text-slate-700 font-bold">نوع المحل:</span>
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-100 border border-indigo-400 text-indigo-950 font-black whitespace-nowrap">
                                 {resolved.storeType}
                               </span>
                             </div>
                           </td>
-                          <td className="px-2 py-1 border-b border-slate-200 w-1/3">
+                          <td className="px-2 py-1 border-b border-slate-300 w-1/3">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">تاريخ الزيارة:</span>
-                              <strong className="text-slate-900 tabular-nums">{resolved.visitDate}</strong>
+                              <span className="text-slate-700 font-bold">تاريخ الزيارة:</span>
+                              <strong className="text-slate-950 font-black tabular-nums">{resolved.visitDate}</strong>
                             </div>
                           </td>
                         </tr>
                         <tr>
-                          <td className="px-2 py-1 border-l border-slate-200">
+                          <td className="px-2 py-1 border-l border-slate-300">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">صاحب المحل / المسؤول:</span>
-                              <strong className="text-slate-900">{resolved.ownerName || 'غير محدد'}</strong>
+                              <span className="text-slate-700 font-bold">صاحب المحل / المسؤول:</span>
+                              <strong className="text-slate-950 font-bold">{resolved.ownerName || 'غير محدد'}</strong>
                             </div>
                           </td>
-                          <td className="px-2 py-1 border-l border-slate-200">
+                          <td className="px-2 py-1 border-l border-slate-300">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">رقم الهاتف:</span>
-                              <strong className="text-slate-800 tabular-nums" dir="ltr">
+                              <span className="text-slate-700 font-bold">رقم الهاتف:</span>
+                              <strong className="text-slate-950 font-bold tabular-nums" dir="ltr">
                                 {resolved.phone || 'غير مسجل'}
                               </strong>
                             </div>
                           </td>
                           <td className="px-2 py-1">
                             <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-slate-500 font-semibold">الحالة:</span>
-                              <strong className="text-indigo-900 text-[9px]">
+                              <span className="text-slate-700 font-bold">الحالة:</span>
+                              <strong className="text-indigo-950 font-black text-[9px]">
                                 {statusBadges.length > 0 ? statusBadges.join(' · ') : 'زيارة متابعة'}
                               </strong>
                             </div>
@@ -289,8 +289,8 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     </table>
                   )}
                   {store.note.trim() && (
-                    <div className="px-2.5 py-1 bg-slate-50 border-t border-slate-200 text-[9.5px] text-slate-700 leading-tight">
-                      <strong className="text-slate-900">ملاحظة المحل: </strong>
+                    <div className="px-2.5 py-1 bg-slate-100 border-t border-slate-300 text-[9.5px] text-slate-900 leading-tight">
+                      <strong className="text-slate-950">ملاحظة المحل: </strong>
                       <span>{store.note.trim()}</span>
                     </div>
                   )}
@@ -298,20 +298,20 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
 
                 {/* Section 2: 3 Narrative Cards per Store */}
                 <div className="mb-2">
-                  <div className="text-[10px] font-black text-slate-900 mb-1">
+                  <div className="text-[10px] font-black text-slate-950 mb-1">
                     ثانياً: ملخص النشاطات والتهديدات والتوصيات الخاصة بالمحل
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="border border-emerald-200 rounded-lg overflow-hidden print-avoid-break bg-white">
-                      <div className="bg-emerald-800 text-white px-2 py-1 text-[9.5px] font-black">
+                    <div className="border border-emerald-400 rounded-lg overflow-hidden print-avoid-break bg-emerald-50/40">
+                      <div className="bg-emerald-900 text-white px-2 py-1 text-[9.5px] font-black">
                         1. ملخص النشاطات وأبرز الإنجازات
                       </div>
                       <div className="p-2">
                         {resolved.activities.length > 0 ? (
-                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-800">
+                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-950 font-medium">
                             {resolved.activities.map((item, idx) => (
                               <li key={idx} className="flex items-start gap-1">
-                                <span className="font-black text-emerald-700 tabular-nums shrink-0">
+                                <span className="font-black text-emerald-900 tabular-nums shrink-0">
                                   {formatNumber(idx + 1, 0)}.
                                 </span>
                                 <span>{item}</span>
@@ -319,21 +319,21 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                             ))}
                           </ol>
                         ) : (
-                          <p className="text-[9.5px] text-slate-400">لا توجد نقاط مسجلة لهذا المحل</p>
+                          <p className="text-[9.5px] font-semibold text-slate-700">لا توجد نقاط مسجلة لهذا المحل</p>
                         )}
                       </div>
                     </div>
 
-                    <div className="border border-amber-200 rounded-lg overflow-hidden print-avoid-break bg-white">
-                      <div className="bg-amber-800 text-white px-2 py-1 text-[9.5px] font-black">
+                    <div className="border border-amber-400 rounded-lg overflow-hidden print-avoid-break bg-amber-50/40">
+                      <div className="bg-amber-900 text-white px-2 py-1 text-[9.5px] font-black">
                         2. التهديدات والمنافسة في السوق
                       </div>
                       <div className="p-2">
                         {resolved.threats.length > 0 ? (
-                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-800">
+                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-950 font-medium">
                             {resolved.threats.map((item, idx) => (
                               <li key={idx} className="flex items-start gap-1">
-                                <span className="font-black text-amber-700 tabular-nums shrink-0">
+                                <span className="font-black text-amber-900 tabular-nums shrink-0">
                                   {formatNumber(idx + 1, 0)}.
                                 </span>
                                 <span>{item}</span>
@@ -341,21 +341,21 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                             ))}
                           </ol>
                         ) : (
-                          <p className="text-[9.5px] text-slate-400">لا توجد تهديدات مسجلة لهذا المحل</p>
+                          <p className="text-[9.5px] font-semibold text-slate-700">لا توجد تهديدات مسجلة لهذا المحل</p>
                         )}
                       </div>
                     </div>
 
-                    <div className="border border-indigo-200 rounded-lg overflow-hidden print-avoid-break bg-white">
-                      <div className="bg-indigo-800 text-white px-2 py-1 text-[9.5px] font-black">
+                    <div className="border border-indigo-400 rounded-lg overflow-hidden print-avoid-break bg-indigo-50/40">
+                      <div className="bg-indigo-900 text-white px-2 py-1 text-[9.5px] font-black">
                         3. التوصيات والمقترحات التنفيذية
                       </div>
                       <div className="p-2">
                         {resolved.recommendations.length > 0 ? (
-                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-800">
+                          <ol className="space-y-1 text-[9.5px] leading-snug text-slate-950 font-medium">
                             {resolved.recommendations.map((item, idx) => (
                               <li key={idx} className="flex items-start gap-1">
-                                <span className="font-black text-indigo-700 tabular-nums shrink-0">
+                                <span className="font-black text-indigo-900 tabular-nums shrink-0">
                                   {formatNumber(idx + 1, 0)}.
                                 </span>
                                 <span>{item}</span>
@@ -363,7 +363,7 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                             ))}
                           </ol>
                         ) : (
-                          <p className="text-[9.5px] text-slate-400">لا توجد توصيات مسجلة لهذا المحل</p>
+                          <p className="text-[9.5px] font-semibold text-slate-700">لا توجد توصيات مسجلة لهذا المحل</p>
                         )}
                       </div>
                     </div>
@@ -373,18 +373,18 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                 {/* Section 3: الأصناف المتوفرة عند الزبون */}
                 <div className="mb-2 print-avoid-break">
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="text-[10px] font-black text-slate-900">
+                    <div className="text-[10px] font-black text-slate-950">
                       ثالثاً: الأصناف المتوفرة عند الزبون ({store.storeName})
                     </div>
-                    <div className="text-[9px] font-bold text-indigo-800 tabular-nums">
+                    <div className="text-[9px] font-extrabold text-indigo-950 tabular-nums">
                       {formatNumber(resolved.availableItems.length, 0)} صنف ·{' '}
                       {formatNumber(resolved.totalAvailableQty, 0)} قطعة ·{' '}
                       {formatNumber(resolved.totalAvailableWeightKg, 2)} كغم
                     </div>
                   </div>
                   <div className={mode === 'preview' ? 'overflow-x-auto' : ''}>
-                  <table className="w-full text-right text-[8.5px] sm:text-[9px] leading-tight border-collapse border border-slate-300">
-                    <thead className="bg-slate-800 text-white">
+                  <table className="w-full text-right text-[8.5px] sm:text-[9px] leading-tight border-collapse border border-slate-400">
+                    <thead className="bg-slate-900 text-white">
                       <tr>
                         <th className="py-1 px-1 sm:px-1.5 border border-slate-700 text-center w-6">ت</th>
                         <th className="py-1 px-1 sm:px-1.5 border border-slate-700">صنف المنتج</th>
@@ -397,23 +397,23 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     <tbody className="tabular-nums">
                       {resolved.availableItems.length > 0 ? (
                         resolved.availableItems.map((item, idx) => (
-                          <tr key={`${item.productId}-${idx}`} className="even:bg-slate-50">
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center text-slate-500">
+                          <tr key={`${item.productId}-${idx}`} className="even:bg-slate-100/70">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-bold text-slate-700">
                               {formatNumber(idx + 1, 0)}
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-slate-700 font-semibold">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-slate-800 font-bold">
                               {item.category}
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 font-bold text-slate-900">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 font-black text-slate-950">
                               {item.productName}
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-bold text-indigo-900 whitespace-nowrap">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-black text-indigo-950 whitespace-nowrap">
                               {formatNumber(item.qty, 0)} قطعة
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center text-slate-600 whitespace-nowrap">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-semibold text-slate-800 whitespace-nowrap">
                               {formatNumber(item.unitWeightKg, 3)} كغم
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-black text-slate-900 whitespace-nowrap">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-slate-300 text-center font-black text-slate-950 whitespace-nowrap">
                               {formatNumber(item.totalWeightKg, 2)} كغم
                             </td>
                           </tr>
@@ -422,7 +422,7 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                         <tr>
                           <td
                             colSpan={6}
-                            className="py-1.5 px-1.5 border border-slate-300 text-center text-slate-400"
+                            className="py-1.5 px-1.5 border border-slate-300 text-center font-semibold text-slate-700"
                           >
                             لم تُسجّل أصناف متوفرة لهذا المحل
                           </td>
@@ -431,15 +431,15 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                     </tbody>
                     {resolved.availableItems.length > 0 && (
                       <tfoot>
-                        <tr className="bg-indigo-50 font-black text-indigo-950 tabular-nums">
-                          <td colSpan={3} className="py-1 px-1 sm:px-1.5 border border-slate-300 text-right">
+                        <tr className="bg-indigo-100 font-black text-indigo-950 tabular-nums">
+                          <td colSpan={3} className="py-1 px-1 sm:px-1.5 border border-slate-400 text-right">
                             الإجمالي الكلي للأصناف المتوفرة
                           </td>
-                          <td className="py-1 px-1 sm:px-1.5 border border-slate-300 text-center whitespace-nowrap">
+                          <td className="py-1 px-1 sm:px-1.5 border border-slate-400 text-center whitespace-nowrap">
                             {formatNumber(resolved.totalAvailableQty, 0)} قطعة
                           </td>
-                          <td className="py-1 px-1 sm:px-1.5 border border-slate-300 text-center">-</td>
-                          <td className="py-1 px-1 sm:px-1.5 border border-slate-300 text-center whitespace-nowrap">
+                          <td className="py-1 px-1 sm:px-1.5 border border-slate-400 text-center">-</td>
+                          <td className="py-1 px-1 sm:px-1.5 border border-slate-400 text-center whitespace-nowrap">
                             {formatNumber(resolved.totalAvailableWeightKg, 2)} كغم
                           </td>
                         </tr>
@@ -451,29 +451,29 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
 
                 {/* Section 4: الأصناف غير المتوفرة في المحل وأسباب عدم توفرها */}
                 <div className="mb-2 print-avoid-break">
-                  <div className="text-[10px] font-black text-rose-900 mb-1">
+                  <div className="text-[10px] font-black text-rose-950 mb-1">
                     رابعاً: الأصناف غير المتوفرة في المحل وأسباب عدم توفرها ({formatNumber(resolved.unavailableItems.length, 0)})
                   </div>
                   <div className={mode === 'preview' ? 'overflow-x-auto' : ''}>
-                  <table className="w-full text-right text-[8.5px] sm:text-[9px] leading-tight border-collapse border border-rose-300">
-                    <thead className="bg-rose-800 text-white">
+                  <table className="w-full text-right text-[8.5px] sm:text-[9px] leading-tight border-collapse border border-rose-400">
+                    <thead className="bg-rose-900 text-white">
                       <tr>
-                        <th className="py-1 px-1 sm:px-1.5 border border-rose-700 text-center w-6">ت</th>
-                        <th className="py-1 px-1 sm:px-1.5 border border-rose-700">اسم المنتج</th>
-                        <th className="py-1 px-1 sm:px-1.5 border border-rose-700">السبب الذي جعل الصنف غير متوفر</th>
+                        <th className="py-1 px-1 sm:px-1.5 border border-rose-800 text-center w-6">ت</th>
+                        <th className="py-1 px-1 sm:px-1.5 border border-rose-800">اسم المنتج</th>
+                        <th className="py-1 px-1 sm:px-1.5 border border-rose-800">السبب الذي جعل الصنف غير متوفر</th>
                       </tr>
                     </thead>
                     <tbody className="tabular-nums">
                       {resolved.unavailableItems.length > 0 ? (
                         resolved.unavailableItems.map((u, idx) => (
-                          <tr key={`${u.productId}-${idx}`} className="even:bg-rose-50/40">
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-200 text-center text-slate-500">
+                          <tr key={`${u.productId}-${idx}`} className="even:bg-rose-50/70">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-300 text-center font-bold text-slate-700">
                               {formatNumber(idx + 1, 0)}
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-200 font-bold text-slate-900">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-300 font-black text-slate-950">
                               {u.productName || 'صنف غير متوفر'}
                             </td>
-                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-200 text-rose-900 font-semibold">
+                            <td className="py-0.5 px-1 sm:px-1.5 border border-rose-300 text-rose-950 font-bold">
                               {u.reason}
                             </td>
                           </tr>
@@ -482,7 +482,7 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                         <tr>
                           <td
                             colSpan={3}
-                            className="py-1.5 px-1.5 border border-rose-200 text-center text-slate-400"
+                            className="py-1.5 px-1.5 border border-rose-300 text-center font-semibold text-slate-700"
                           >
                             لا توجد أصناف غير متوفرة مسجلة لهذا المحل
                           </td>
@@ -622,7 +622,7 @@ export const PrintableFieldVisitReport = forwardRef<HTMLDivElement, Props>(
                 )}
 
                 {/* Footer note (without المدير العام: ياسر عامر) */}
-                <div className="mt-2.5 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[8.5px] text-slate-400">
+                <div className="mt-2.5 pt-1.5 border-t border-slate-300 flex items-center justify-between text-[9px] font-semibold text-slate-700">
                   <span>صادر عن منطقة SDA لإدارة الزيارات والجرد الميداني</span>
                   <span>تصميم وبرمجة ياسر عامر</span>
                 </div>
