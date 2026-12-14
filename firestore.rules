@@ -125,7 +125,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'staffId', 'name', 'username', 'email', 'role', 'province',
-          'phone', 'teamOrRoute', 'authVersion', 'active', 'createdAt', 'updatedAt'
+          'phone', 'teamOrRoute', 'authVersion', 'active', 'password', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && isValidId(data.staffId)
@@ -138,6 +138,7 @@ service cloud.firestore {
         && data.teamOrRoute is string && data.teamOrRoute.size() <= 160
         && data.authVersion is number && data.authVersion >= 1
         && data.active is bool
+        && (!('password' in data) || (data.password is string && data.password.size() <= 100))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

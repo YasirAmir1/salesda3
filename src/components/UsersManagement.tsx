@@ -18,6 +18,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { isValidUsernameFormat } from '../firebase';
 import { Province, User, UserRole } from '../types';
+import { isUserPasswordVisible, toggleUserPasswordState } from '../utils/authLogic';
 import { exportSingleVisitToExcel, exportVisitsToExcel } from '../utils/exportHelpers';
 import { formatNumber, formatWeight } from '../utils/formatters';
 import { computeManagerStats } from '../utils/visitLogic';
@@ -29,6 +30,21 @@ export const UsersManagement: React.FC = () => {
   const [selectedManagerForVisits, setSelectedManagerForVisits] = useState<User | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<User | null>(null);
   const [confirmClearVisits, setConfirmClearVisits] = useState(false);
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [visibleUserPasswords, setVisibleUserPasswords] = useState<Record<string, boolean>>({});
+
+  const isPasswordVisible = (userId: string) =>
+    isUserPasswordVisible(userId, visibleUserPasswords, showPasswords);
+
+  const toggleUserPasswordVisibility = (userId: string) => {
+    setVisibleUserPasswords((prev) => toggleUserPasswordState(userId, prev, showPasswords));
+  };
+
+  const handleToggleAllPasswords = () => {
+    const next = !showPasswords;
+    setShowPasswords(next);
+    setVisibleUserPasswords({});
+  };
 
   // Form state
   const [name, setName] = useState('');
@@ -300,7 +316,7 @@ export const UsersManagement: React.FC = () => {
 
       {/* Accounts & Managers List (Mobile Cards + Desktop Table) */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden transition-colors">
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3 className="font-bold text-sm text-slate-900 dark:text-white">
             {isSuperAdmin
               ? 'قائمة حسابات الإدارة ومدراء المبيعات'
@@ -308,9 +324,21 @@ export const UsersManagement: React.FC = () => {
               ? 'قائمة مدراء مبيعات الأفرع ونشاطهم'
               : `بيانات حسابي — ${currentUser.name}`}
           </h3>
-          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-            إجمالي {formatNumber(displayedUsers.length, 0)}
-          </span>
+          <div className="flex items-center gap-3">
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={handleToggleAllPasswords}
+                className="px-3 py-1.5 text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/80 transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                {showPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showPasswords ? 'إخفاء الأرقام السرية' : 'إظهار الأرقام السرية'}</span>
+              </button>
+            )}
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              إجمالي {formatNumber(displayedUsers.length, 0)}
+            </span>
+          </div>
         </div>
 
         {/* Mobile Cards */}
@@ -367,6 +395,29 @@ export const UsersManagement: React.FC = () => {
                       {u.phone || '—'}
                     </span>
                   </div>
+                  {isSuperAdmin && (
+                    <div className="col-span-2 pt-1 border-t border-slate-200/70 dark:border-slate-700 flex items-center justify-between">
+                      <span className="text-[11px] text-amber-700 dark:text-amber-400 font-bold">الرقم السري:</span>
+                      <div className="flex items-center gap-1.5" dir="ltr">
+                        <span className="font-mono font-black text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800 select-all" dir="ltr">
+                          {isPasswordVisible(u.id) ? (u.password || '123456') : '••••••••'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleUserPasswordVisibility(u.id)}
+                          aria-label={isPasswordVisible(u.id) ? `إخفاء الرقم السري لحساب ${u.name}` : `إظهار الرقم السري لحساب ${u.name}`}
+                          title={isPasswordVisible(u.id) ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                          className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                        >
+                          {isPasswordVisible(u.id) ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="col-span-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">الوصف الإداري:</span>
                     <span className="text-slate-700 dark:text-slate-300 text-[11px] truncate">
@@ -419,6 +470,7 @@ export const UsersManagement: React.FC = () => {
               <tr>
                 <th className="py-3 px-4">الاسم</th>
                 <th className="py-3 px-4">اسم المستخدم للدخول</th>
+                {isSuperAdmin && <th className="py-3 px-4">الرقم السري</th>}
                 <th className="py-3 px-4">الدور</th>
                 <th className="py-3 px-4">النطاق / المحافظة</th>
                 <th className="py-3 px-4">الوصف الإداري</th>
@@ -457,6 +509,31 @@ export const UsersManagement: React.FC = () => {
                         {u.username}
                       </span>
                     </td>
+                    {isSuperAdmin && (
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5" dir="ltr">
+                          <span
+                            dir="ltr"
+                            className="inline-block font-mono text-[11px] font-black px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 select-all"
+                          >
+                            {isPasswordVisible(u.id) ? (u.password || '123456') : '••••••••'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleUserPasswordVisibility(u.id)}
+                            aria-label={isPasswordVisible(u.id) ? `إخفاء الرقم السري لحساب ${u.name}` : `إظهار الرقم السري لحساب ${u.name}`}
+                            title={isPasswordVisible(u.id) ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                            className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            {isPasswordVisible(u.id) ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    )}
                     <td className="py-3 px-4">
                       <span
                         className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.cls}`}

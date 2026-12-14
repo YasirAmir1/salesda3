@@ -17,6 +17,7 @@ export const INITIAL_USERS: User[] = [
     phone: '07701234567',
     teamOrRoute: 'مدير التطبيق والإدارة العليا (منطقة SDA)',
     active: true,
+    password: '123456',
   },
   {
     id: 'user-sda-manager',
@@ -28,6 +29,7 @@ export const INITIAL_USERS: User[] = [
     phone: '07711223344',
     teamOrRoute: 'مدير مبيعات منطقة SDA (متابعة كافة الفروع)',
     active: true,
+    password: '123456',
   },
   {
     id: 'user-mgr-diyala',
@@ -39,6 +41,7 @@ export const INITIAL_USERS: User[] = [
     phone: '07804567890',
     teamOrRoute: 'مدير مبيعات فرع ديالى',
     active: true,
+    password: '123456',
   },
   {
     id: 'user-mgr-tikrit',
@@ -50,6 +53,7 @@ export const INITIAL_USERS: User[] = [
     phone: '07802345678',
     teamOrRoute: 'مدير مبيعات فرع تكريت',
     active: true,
+    password: '123456',
   },
   {
     id: 'user-mgr-anbar',
@@ -61,6 +65,7 @@ export const INITIAL_USERS: User[] = [
     phone: '07803456789',
     teamOrRoute: 'مدير مبيعات فرع الأنبار',
     active: true,
+    password: '123456',
   },
 ];
 

@@ -58,3 +58,27 @@ export function resolveLoginIdentifier(rawIdentifier: string): ResolvedLoginIden
     fallbackHandle: clean === 'yasiramirit@gmail.com' ? 'yasser.amer' : undefined,
   };
 }
+
+export function isUserPasswordVisible(
+  userId: string,
+  visibleMap: Record<string, boolean>,
+  globalShow: boolean
+): boolean {
+  if (visibleMap[userId] !== undefined) {
+    return visibleMap[userId];
+  }
+  return globalShow;
+}
+
+export function toggleUserPasswordState(
+  userId: string,
+  visibleMap: Record<string, boolean>,
+  globalShow: boolean
+): Record<string, boolean> {
+  const current = isUserPasswordVisible(userId, visibleMap, globalShow);
+  return {
+    ...visibleMap,
+    [userId]: !current,
+  };
+}
+

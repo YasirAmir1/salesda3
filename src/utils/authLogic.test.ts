@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isUserPasswordVisible,
   isValidUsernameFormat,
   normalizeUsernameHandle,
   resolveLoginIdentifier,
   toAuthEmail,
+  toggleUserPasswordState,
 } from './authLogic.ts';
 
 test('normalizeUsernameHandle trims and lowercases handles', () => {
@@ -56,3 +58,27 @@ test('resolveLoginIdentifier resolves plain handles, synthetic emails, and real 
   assert.deepEqual(resolveLoginIdentifier('x'), { kind: 'invalid' });
   assert.deepEqual(resolveLoginIdentifier('invalid@'), { kind: 'invalid' });
 });
+
+test('isUserPasswordVisible and toggleUserPasswordState toggle individual and global password visibility', () => {
+  // Defaults to global false
+  assert.equal(isUserPasswordVisible('u1', {}, false), false);
+  // Defaults to global true
+  assert.equal(isUserPasswordVisible('u1', {}, true), true);
+
+  // Toggle user 1 to visible while global is false
+  const map1 = toggleUserPasswordState('u1', {}, false);
+  assert.equal(map1['u1'], true);
+  assert.equal(isUserPasswordVisible('u1', map1, false), true);
+  assert.equal(isUserPasswordVisible('u2', map1, false), false);
+
+  // Toggle user 1 back to hidden
+  const map2 = toggleUserPasswordState('u1', map1, false);
+  assert.equal(map2['u1'], false);
+  assert.equal(isUserPasswordVisible('u1', map2, false), false);
+
+  // When global is true, toggle user 1 hides user 1 only
+  const map3 = toggleUserPasswordState('u1', {}, true);
+  assert.equal(isUserPasswordVisible('u1', map3, true), false);
+  assert.equal(isUserPasswordVisible('u2', map3, true), true);
+});
+

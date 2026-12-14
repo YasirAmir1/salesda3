@@ -707,6 +707,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 teamOrRoute: String(raw.teamOrRoute || ''),
                 active: Boolean(raw.active),
                 authVersion: Number(raw.authVersion) || 1,
+                password: String(raw.password || '123456'),
               };
             });
             setCloudUsers(list);
@@ -734,6 +735,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               teamOrRoute: String(raw.teamOrRoute || ''),
               active: Boolean(raw.active),
               authVersion: Number(raw.authVersion) || 1,
+              password: String(raw.password || '123456'),
             };
             setCloudUsers([selfUser]);
             setCurrentUser(selfUser);
@@ -1026,6 +1028,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         teamOrRoute: adminSeed.teamOrRoute || '',
         authVersion: adminVersion,
         active: true,
+        password: adminPassword,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1040,6 +1043,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       for (const mgr of provisionedManagers) {
         const u = mgr.user;
+        const pw = passwords[u.id].trim();
         setupBatch.set(doc(db, 'users', mgr.uid), {
           uid: mgr.uid,
           staffId: u.id,
@@ -1052,6 +1056,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           teamOrRoute: u.teamOrRoute || '',
           authVersion: mgr.version,
           active: true,
+          password: pw,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1298,6 +1303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         teamOrRoute: String(userData.teamOrRoute || '').trim().slice(0, 160),
         authVersion: created.version,
         active: userData.active !== false,
+        password: rawPassword,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1401,6 +1407,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           name: cleanName,
           phone: cleanPhone,
           teamOrRoute: cleanTeam,
+          ...(newPassword ? { password: newPassword } : {}),
           updatedAt: serverTimestamp(),
         });
         return { ok: true };
@@ -1416,6 +1423,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           phone: cleanPhone,
           teamOrRoute: cleanTeam,
           active: updated.active !== false,
+          password: existingTarget.password || '123456',
           updatedAt: serverTimestamp(),
         });
         batch.update(doc(db, 'authLookup', oldUsername), {
@@ -1461,6 +1469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         teamOrRoute: cleanTeam,
         authVersion: created.version,
         active: updated.active !== false,
+        password: newPassword,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

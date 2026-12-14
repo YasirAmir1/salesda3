@@ -15,6 +15,7 @@ export interface User {
   avatar?: string;
   active: boolean;
   authVersion?: number;
+  password?: string;
 }
 
 export const DEFAULT_CATEGORIES = [
