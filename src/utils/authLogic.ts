@@ -82,3 +82,33 @@ export function toggleUserPasswordState(
   };
 }
 
+export function formatUserMutationError(err: unknown): string {
+  const code = String((err as { code?: unknown })?.code || '');
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+
+  if (code === 'auth/weak-password') {
+    return 'كلمة المرور ضعيفة جداً (يجب أن لا تقل عن 6 أحرف).';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'لتغيير كلمة مرور حسابك الشخصي يرجى تسجيل الخروج والدخول مجدداً ثم التعديل فوراً.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'ميزة Email/Password غير مفعلة بعد في إعدادات Firebase Authentication.';
+  }
+  if (code === 'auth/network-request-failed' || code === 'unavailable') {
+    return 'تعذر الاتصال بالخادم، يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'تم إيقاف الطلبات مؤقتاً لكثرة المحاولات، يرجى الانتظار قليلاً ثم المحاولة.';
+  }
+  if (code === 'permission-denied' || rawMessage.includes('Missing or insufficient permissions')) {
+    return 'رفضت قاعدة البيانات تعديل الحساب (صلاحيات غير كافية أو قواعد الحماية تحتاج تحديثاً).';
+  }
+  if (code === 'not-found') {
+    return 'لم يتم العثور على سجل الحساب المطلوب تحديثه في قاعدة البيانات.';
+  }
+
+  return 'حدث خطأ أثناء حفظ بيانات الحساب وكلمة المرور. يرجى المحاولة مرة أخرى.';
+}
+
+

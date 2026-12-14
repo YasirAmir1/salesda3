@@ -27,6 +27,7 @@
         "teamOrRoute": { "type": "string", "maxLength": 160 },
         "authVersion": { "type": "number" },
         "active": { "type": "boolean" },
+        "password": { "type": "string", "maxLength": 100 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

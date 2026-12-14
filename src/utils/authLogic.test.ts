@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  formatUserMutationError,
   isUserPasswordVisible,
   isValidUsernameFormat,
   normalizeUsernameHandle,
@@ -80,5 +81,16 @@ test('isUserPasswordVisible and toggleUserPasswordState toggle individual and gl
   const map3 = toggleUserPasswordState('u1', {}, true);
   assert.equal(isUserPasswordVisible('u1', map3, true), false);
   assert.equal(isUserPasswordVisible('u2', map3, true), true);
+});
+
+test('formatUserMutationError maps Firebase Auth and Firestore errors to Arabic user messages', () => {
+  assert.match(formatUserMutationError({ code: 'auth/weak-password' }), /6 أحرف/);
+  assert.match(formatUserMutationError({ code: 'auth/requires-recent-login' }), /تسجيل الخروج/);
+  assert.match(
+    formatUserMutationError(new Error('{"error":"Missing or insufficient permissions."}')),
+    /قواعد الحماية/
+  );
+  assert.match(formatUserMutationError({ code: 'auth/network-request-failed' }), /الاتصال/);
+  assert.match(formatUserMutationError(new Error('unknown')), /حدث خطأ أثناء حفظ/);
 });
 

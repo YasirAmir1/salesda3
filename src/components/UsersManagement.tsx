@@ -18,7 +18,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { isValidUsernameFormat } from '../firebase';
 import { Province, User, UserRole } from '../types';
-import { isUserPasswordVisible, toggleUserPasswordState } from '../utils/authLogic';
+import { formatUserMutationError, isUserPasswordVisible, toggleUserPasswordState } from '../utils/authLogic';
 import { exportSingleVisitToExcel, exportVisitsToExcel } from '../utils/exportHelpers';
 import { formatNumber, formatWeight } from '../utils/formatters';
 import { computeManagerStats } from '../utils/visitLogic';
@@ -154,40 +154,45 @@ export const UsersManagement: React.FC = () => {
     }
 
     setSaving(true);
-    const resolvedProvince: Province | 'all' =
-      role === 'super_admin' || role === 'sda_manager' ? 'all' : province;
+    try {
+      const resolvedProvince: Province | 'all' =
+        role === 'super_admin' || role === 'sda_manager' ? 'all' : province;
 
-    const result = editingUser
-      ? await updateUser({
-          ...editingUser,
-          name: name.trim(),
-          username: cleanUsername,
-          email: editingUser.email,
-          phone: phone.trim(),
-          role,
-          province: resolvedProvince,
-          teamOrRoute: teamOrRoute.trim(),
-          active: true,
-          password: trimmedPw || undefined,
-        })
-      : await addUser({
-          name: name.trim(),
-          username: cleanUsername,
-          email: '',
-          phone: phone.trim() || '07800000000',
-          role,
-          province: resolvedProvince,
-          teamOrRoute: teamOrRoute.trim(),
-          active: true,
-          password: trimmedPw,
-        });
+      const result = editingUser
+        ? await updateUser({
+            ...editingUser,
+            name: name.trim(),
+            username: cleanUsername,
+            email: editingUser.email,
+            phone: phone.trim(),
+            role,
+            province: resolvedProvince,
+            teamOrRoute: teamOrRoute.trim(),
+            active: true,
+            password: trimmedPw || undefined,
+          })
+        : await addUser({
+            name: name.trim(),
+            username: cleanUsername,
+            email: '',
+            phone: phone.trim() || '07800000000',
+            role,
+            province: resolvedProvince,
+            teamOrRoute: teamOrRoute.trim(),
+            active: true,
+            password: trimmedPw,
+          });
 
-    setSaving(false);
-    if (!result.ok) {
-      setFormError(result.error || 'تعذر حفظ الحساب');
-      return;
+      if (!result.ok) {
+        setFormError(result.error || 'تعذر حفظ الحساب');
+        return;
+      }
+      setIsAddModalOpen(false);
+    } catch (err) {
+      setFormError(formatUserMutationError(err));
+    } finally {
+      setSaving(false);
     }
-    setIsAddModalOpen(false);
   };
 
   const selectedManagerStats = useMemo(() => {

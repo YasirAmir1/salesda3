@@ -1,7 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  inMemoryPersistence,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  setPersistence,
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -47,6 +51,7 @@ import {
   UserRole,
   VisitRecord,
 } from '../types';
+import { formatUserMutationError } from '../utils/authLogic';
 import { scopeFieldReportsByUser } from '../utils/fieldVisitLogic';
 import { scopeUsersByUser, scopeVisitsByUser } from '../utils/visitLogic';
 import {
@@ -867,13 +872,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       password: string,
       startingVersion = 1
     ): Promise<{ uid: string; authEmail: string; version: number }> => {
+      await setPersistence(secondaryAuth, inMemoryPersistence).catch(() => {});
       let version = Math.max(1, startingVersion);
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 15; attempt++) {
         const authEmail = toAuthEmail(username, version);
         try {
           const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, password);
           const uid = cred.user.uid;
-          await signOut(secondaryAuth);
+          await signOut(secondaryAuth).catch(() => {});
           return { uid, authEmail, version };
         } catch (err: any) {
           if (err?.code === 'auth/email-already-in-use') {
@@ -1269,9 +1275,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     let startingVersion = 1;
+    let lookupExists = false;
     try {
       const lookupSnap = await getDoc(doc(db, 'authLookup', cleanUsername));
       if (lookupSnap.exists()) {
+        lookupExists = true;
         if (lookupSnap.data()?.active === true) {
           return { ok: false, error: 'اسم المستخدم مسجل مسبقاً لحساب آخر' };
         }
@@ -1307,14 +1315,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'authLookup', cleanUsername), {
-        username: cleanUsername,
-        authEmail: created.authEmail,
-        version: created.version,
-        active: userData.active !== false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (lookupExists) {
+        batch.update(doc(db, 'authLookup', cleanUsername), {
+          authEmail: created.authEmail,
+          version: created.version,
+          active: userData.active !== false,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(doc(db, 'authLookup', cleanUsername), {
+          username: cleanUsername,
+          authEmail: created.authEmail,
+          version: created.version,
+          active: userData.active !== false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       if (userData.role === 'super_admin') {
         batch.set(doc(db, 'admins', created.uid), {
           uid: created.uid,
@@ -1326,16 +1343,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await batch.commit();
       return { ok: true };
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
-        return {
-          ok: false,
-          error: 'ميزة Email/Password غير مفعلة بعد في Firebase Console.',
-        };
+      if (isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.CREATE, `users/${cleanUsername}`);
       }
-      if (err?.code === 'auth/weak-password') {
-        return { ok: false, error: 'كلمة المرور ضعيفة جداً (يجب أن لا تقل عن 6 أحرف).' };
-      }
-      handleFirestoreError(err, OperationType.CREATE, `users/${cleanUsername}`);
+      return { ok: false, error: formatUserMutationError(err) };
     }
   };
 
@@ -1394,12 +1405,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await updatePassword(auth.currentUser, newPassword);
           } catch (pwErr: any) {
             if (pwErr?.code === 'auth/requires-recent-login') {
-              return {
-                ok: false,
-                error: 'لتغيير كلمة مرور حسابك الشخصي يرجى تسجيل الخروج والدخول مجدداً ثم التعديل فوراً.',
-              };
+              const currentEmail = auth.currentUser.email || existingTarget.email;
+              const currentSecret = existingTarget.password;
+              if (currentEmail && currentSecret) {
+                try {
+                  await reauthenticateWithCredential(
+                    auth.currentUser,
+                    EmailAuthProvider.credential(currentEmail, currentSecret)
+                  );
+                  await updatePassword(auth.currentUser, newPassword);
+                } catch {
+                  return {
+                    ok: false,
+                    error: 'لتغيير كلمة مرور حسابك الشخصي يرجى تسجيل الخروج والدخول مجدداً ثم التعديل فوراً.',
+                  };
+                }
+              } else {
+                return {
+                  ok: false,
+                  error: 'لتغيير كلمة مرور حسابك الشخصي يرجى تسجيل الخروج والدخول مجدداً ثم التعديل فوراً.',
+                };
+              }
+            } else {
+              throw pwErr;
             }
-            throw pwErr;
           }
         }
 
@@ -1410,11 +1439,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(newPassword ? { password: newPassword } : {}),
           updatedAt: serverTimestamp(),
         });
+        setCurrentUser((prev) =>
+          prev && prev.id === updated.id
+            ? {
+                ...prev,
+                name: cleanName,
+                phone: cleanPhone,
+                teamOrRoute: cleanTeam,
+                ...(newPassword ? { password: newPassword } : {}),
+              }
+            : prev
+        );
         return { ok: true };
       }
 
       // Updating another user WITHOUT changing username or password -> simple Firestore update
       if (!newPassword && newUsername === oldUsername) {
+        let oldLookupExists = true;
+        try {
+          const oldLookupSnap = await getDoc(doc(db, 'authLookup', oldUsername));
+          oldLookupExists = oldLookupSnap.exists();
+        } catch {
+          oldLookupExists = true;
+        }
+
         const batch = writeBatch(db);
         batch.update(doc(db, 'users', updated.id), {
           name: cleanName,
@@ -1426,17 +1474,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           password: existingTarget.password || '123456',
           updatedAt: serverTimestamp(),
         });
-        batch.update(doc(db, 'authLookup', oldUsername), {
-          active: updated.active !== false,
-          updatedAt: serverTimestamp(),
-        });
-        if (updated.role === 'super_admin') {
+        if (oldLookupExists) {
+          batch.update(doc(db, 'authLookup', oldUsername), {
+            active: updated.active !== false,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'authLookup', oldUsername), {
+            username: oldUsername,
+            authEmail: existingTarget.email,
+            version: existingTarget.authVersion || 1,
+            active: updated.active !== false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (updated.role === 'super_admin' && existingTarget.role !== 'super_admin') {
           batch.set(doc(db, 'admins', updated.id), {
             uid: updated.id,
             email: existingTarget.email,
             createdAt: serverTimestamp(),
           });
-        } else if (existingTarget.role === 'super_admin') {
+        } else if (updated.role !== 'super_admin' && existingTarget.role === 'super_admin') {
           batch.delete(doc(db, 'admins', updated.id));
         }
         await batch.commit();
@@ -1445,10 +1504,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // Password reset or username rotation for another user -> provision fresh credentials cleanly
       let baseVersion = (existingTarget.authVersion || 1) + 1;
+      let targetLookupExists = false;
       try {
-        const oldLookupSnap = await getDoc(doc(db, 'authLookup', newUsername));
-        if (oldLookupSnap.exists()) {
-          baseVersion = Math.max(baseVersion, (Number(oldLookupSnap.data()?.version) || 1) + 1);
+        const targetLookupSnap = await getDoc(doc(db, 'authLookup', newUsername));
+        if (targetLookupSnap.exists()) {
+          targetLookupExists = true;
+          baseVersion = Math.max(baseVersion, (Number(targetLookupSnap.data()?.version) || 1) + 1);
         }
       } catch {
         // Ignore lookup error
@@ -1478,14 +1539,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (oldUsername !== newUsername && oldUsername !== 'yasser.amer') {
         batch.delete(doc(db, 'authLookup', oldUsername));
       }
-      batch.set(doc(db, 'authLookup', newUsername), {
-        username: newUsername,
-        authEmail: created.authEmail,
-        version: created.version,
-        active: updated.active !== false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      if (targetLookupExists) {
+        batch.update(doc(db, 'authLookup', newUsername), {
+          authEmail: created.authEmail,
+          version: created.version,
+          active: updated.active !== false,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(doc(db, 'authLookup', newUsername), {
+          username: newUsername,
+          authEmail: created.authEmail,
+          version: created.version,
+          active: updated.active !== false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       if (existingTarget.role === 'super_admin') {
         batch.delete(doc(db, 'admins', updated.id));
@@ -1500,38 +1570,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await batch.commit();
 
       // Re-link historical visits/fieldReports that referenced the rotated UID
-      const relinkBatch = writeBatch(db);
-      let hasRelinks = false;
-      for (const v of visits) {
-        if (v.managerId === updated.id) {
-          relinkBatch.update(doc(db, 'visits', v.id), {
-            managerId: created.uid,
-            managerName: cleanName,
-            updatedAt: serverTimestamp(),
-          });
-          hasRelinks = true;
+      try {
+        const relinkBatch = writeBatch(db);
+        let hasRelinks = false;
+        for (const v of visits) {
+          if (v.managerId === updated.id) {
+            relinkBatch.update(doc(db, 'visits', v.id), {
+              managerId: created.uid,
+              managerName: cleanName,
+              updatedAt: serverTimestamp(),
+            });
+            hasRelinks = true;
+          }
         }
-      }
-      for (const r of fieldReports) {
-        if (r.authorId === updated.id) {
-          relinkBatch.update(doc(db, 'fieldReports', r.id), {
-            authorId: created.uid,
-            authorName: cleanName,
-            updatedAt: serverTimestamp(),
-          });
-          hasRelinks = true;
+        for (const r of fieldReports) {
+          if (r.authorId === updated.id) {
+            relinkBatch.update(doc(db, 'fieldReports', r.id), {
+              authorId: created.uid,
+              authorName: cleanName,
+              updatedAt: serverTimestamp(),
+            });
+            hasRelinks = true;
+          }
         }
-      }
-      if (hasRelinks) {
-        await relinkBatch.commit();
+        if (hasRelinks) {
+          await relinkBatch.commit();
+        }
+      } catch (relinkErr) {
+        console.warn('Could not relink historical visits/field reports after UID rotation:', relinkErr);
       }
 
       return { ok: true };
     } catch (error: any) {
-      if (error?.code === 'auth/weak-password') {
-        return { ok: false, error: 'كلمة المرور ضعيفة جداً (يجب أن لا تقل عن 6 أحرف).' };
+      if (isPermissionDeniedError(error)) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${updated.id}`);
       }
-      handleFirestoreError(error, OperationType.UPDATE, `users/${updated.id}`);
+      return { ok: false, error: formatUserMutationError(error) };
     }
   };
 
