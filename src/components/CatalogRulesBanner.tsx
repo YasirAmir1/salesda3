@@ -3,12 +3,16 @@ import { AlertTriangle, Check, Copy, ExternalLink, X } from 'lucide-react';
 import firestoreRulesText from '../../firestore.rules?raw';
 import { FIREBASE_PROJECT_ID, FIRESTORE_CONSOLE_URL } from '../firebase';
 
-export const CatalogRulesBanner: React.FC = () => {
+export const CatalogRulesBanner: React.FC<{ mode?: 'catalog' | 'users' }> = ({
+  mode = 'catalog',
+}) => {
   const [dismissed, setDismissed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
 
   if (dismissed) return null;
+
+  const isUsersMode = mode === 'users';
 
   const handleCopy = async () => {
     let ok = false;
@@ -53,10 +57,14 @@ export const CatalogRulesBanner: React.FC = () => {
           <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-0.5 min-w-0">
             <div className="font-black text-amber-950 dark:text-amber-100">
-              مزامنة الأصناف المخصصة تتطلب تحديث قواعد الحماية في مشروع ({FIREBASE_PROJECT_ID})
+              {isUsersMode
+                ? `مزامنة حفظ وإظهار الأرقام السرية سحابياً تتطلب تحديث قواعد الحماية في مشروع (${FIREBASE_PROJECT_ID})`
+                : `مزامنة الأصناف المخصصة تتطلب تحديث قواعد الحماية في مشروع (${FIREBASE_PROJECT_ID})`}
             </div>
             <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200/90 leading-relaxed">
-              يعمل الكتالوج الأساسي بشكل طبيعي للجميع حالياً؛ لمزامنة إضافة أو تعديل الأصناف وتصنيف الزبائن سحابياً، انسخ القواعد المحدثة وانشرها في Firestore Rules.
+              {isUsersMode
+                ? 'تم حفظ الحساب وكلمة المرور لتسجيل الدخول؛ ولمزامنة إظهار الرقم السري وحفظه سحابياً في قاعدة البيانات عبر جميع الأجهزة، انسخ قواعد الحماية المحدثة واضغط Publish في Firestore Rules.'
+                : 'يعمل الكتالوج الأساسي بشكل طبيعي للجميع حالياً؛ لمزامنة إضافة أو تعديل الأصناف وتصنيف الزبائن سحابياً، انسخ القواعد المحدثة وانشرها في Firestore Rules.'}
             </p>
           </div>
         </div>

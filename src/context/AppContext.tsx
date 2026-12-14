@@ -16,6 +16,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -51,7 +52,11 @@ import {
   UserRole,
   VisitRecord,
 } from '../types';
-import { formatUserMutationError } from '../utils/authLogic';
+import {
+  buildFirestoreUserPayload,
+  formatUserMutationError,
+  resolveDisplayedPassword,
+} from '../utils/authLogic';
 import { scopeFieldReportsByUser } from '../utils/fieldVisitLogic';
 import { scopeUsersByUser, scopeVisitsByUser } from '../utils/visitLogic';
 import {
@@ -81,6 +86,7 @@ interface AppContextType {
   isFirestoreMissing: boolean;
   isFirestoreRulesMissing: boolean;
   isCatalogRulesPending: boolean;
+  isUserRulesPending: boolean;
   authNotice: string | null;
   clearAuthNotice: () => void;
   refreshAuthStatus: () => Promise<FirestoreConnectionStatus | null>;
@@ -277,12 +283,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isFirestoreMissing, setIsFirestoreMissing] = useState<boolean>(false);
   const [isFirestoreRulesMissing, setIsFirestoreRulesMissing] = useState<boolean>(false);
   const [isCatalogRulesPending, setIsCatalogRulesPending] = useState<boolean>(false);
+  const [isUserRulesPending, setIsUserRulesPending] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const isBootstrappingRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<FirestoreConnectionStatus | null> | null>(null);
+  const localPasswordHintsRef = useRef<Record<string, string>>((() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = localStorage.getItem('sda_pw_hints_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {};
+  })());
+
+  const saveLocalPasswordHint = useCallback((username: string, pw: string) => {
+    const cleanUser = sanitizeUsername(username);
+    const cleanPw = pw.trim();
+    if (!cleanUser || !cleanPw) return;
+    localPasswordHintsRef.current = {
+      ...localPasswordHintsRef.current,
+      [cleanUser]: cleanPw,
+    };
+    try {
+      localStorage.setItem('sda_pw_hints_v1', JSON.stringify(localPasswordHintsRef.current));
+    } catch {
+      // ignore storage errors
+    }
+    setCloudUsers((prev) =>
+      prev.map((u) => (u.username.toLowerCase() === cleanUser ? { ...u, password: cleanPw } : u))
+    );
+  }, []);
 
   const [cloudUsers, setCloudUsers] = useState<User[]>([]);
   const [customCategories, setCustomCategories] = useState<string[]>([]);
@@ -490,6 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (isAutostart && active) {
           setCurrentUser(INITIAL_USERS[0]);
+          setCloudUsers(INITIAL_USERS);
           setVisits(INITIAL_VISITS);
           setFieldReports(INITIAL_FIELD_REPORTS);
           setAuthReady(true);
@@ -700,11 +739,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (snap) => {
             const list: User[] = snap.docs.map((d) => {
               const raw = d.data();
+              const uname = String(raw.username || '');
               return {
                 id: d.id,
                 staffId: String(raw.staffId || d.id),
                 name: String(raw.name || ''),
-                username: String(raw.username || ''),
+                username: uname,
                 email: String(raw.email || ''),
                 role: raw.role as UserRole,
                 province: raw.province as Province | 'all',
@@ -712,7 +752,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 teamOrRoute: String(raw.teamOrRoute || ''),
                 active: Boolean(raw.active),
                 authVersion: Number(raw.authVersion) || 1,
-                password: String(raw.password || '123456'),
+                password: resolveDisplayedPassword(raw.password, uname, localPasswordHintsRef.current),
               };
             });
             setCloudUsers(list);
@@ -722,17 +762,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     } else {
       const selfRef = doc(db, 'users', currentUid);
+      let hadSelfDoc = false;
       unsubs.push(
         onSnapshot(
           selfRef,
           (snap) => {
-            if (!snap.exists()) return;
+            if (!snap.exists()) {
+              if (hadSelfDoc) {
+                setAuthNotice(
+                  'تم تحديث بيانات الدخول أو كلمة المرور لحسابك من قبل مدير التطبيق. يرجى تسجيل الدخول بالرمز السري الجديد.'
+                );
+                void signOut(auth).catch(() => {});
+              }
+              return;
+            }
+            hadSelfDoc = true;
             const raw = snap.data();
+            const uname = String(raw.username || '');
             const selfUser: User = {
               id: snap.id,
               staffId: String(raw.staffId || snap.id),
               name: String(raw.name || ''),
-              username: String(raw.username || ''),
+              username: uname,
               email: String(raw.email || ''),
               role: raw.role as UserRole,
               province: raw.province as Province | 'all',
@@ -740,7 +791,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               teamOrRoute: String(raw.teamOrRoute || ''),
               active: Boolean(raw.active),
               authVersion: Number(raw.authVersion) || 1,
-              password: String(raw.password || '123456'),
+              password: resolveDisplayedPassword(raw.password, uname, localPasswordHintsRef.current),
             };
             setCloudUsers([selfUser]);
             setCurrentUser(selfUser);
@@ -1083,6 +1134,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       ]);
 
+      saveLocalPasswordHint(adminSeed.username, adminPassword);
+      for (const mgr of provisionedManagers) {
+        saveLocalPasswordHint(mgr.user.username, passwords[mgr.user.id].trim());
+      }
       await seedInitialDataOnce(adminUid, uidByStaffId);
       setIsFirestoreMissing(false);
       setIsFirestoreRulesMissing(false);
@@ -1148,7 +1203,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const resolveLookupAuthEmail = async (handle: string): Promise<{ authEmail: string | null; inactive?: boolean }> => {
-      const lookupSnap = await getDoc(doc(db, 'authLookup', handle));
+      const lookupRef = doc(db, 'authLookup', handle);
+      let lookupSnap;
+      try {
+        lookupSnap = await getDocFromServer(lookupRef);
+      } catch (serverErr: any) {
+        const code = String(serverErr?.code || '');
+        if (code === 'permission-denied') throw serverErr;
+        lookupSnap = await getDoc(lookupRef);
+      }
       if (!lookupSnap.exists()) {
         return { authEmail: null };
       }
@@ -1165,6 +1228,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: 'اسم المستخدم أو كلمة المرور غير صحيحة' };
         }
         await signInWithEmailAndPassword(auth, lookedUp.authEmail, password);
+        saveLocalPasswordHint(resolved.handle, password);
         await refreshAuthStatus();
         return { ok: true };
       }
@@ -1173,6 +1237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (resolved.isVersionedAuthEmail) {
           try {
             await signInWithEmailAndPassword(auth, resolved.email, password);
+            saveLocalPasswordHint(resolved.handle, password);
             await refreshAuthStatus();
             return { ok: true };
           } catch (directErr: any) {
@@ -1189,6 +1254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const targetEmail = lookedUp.authEmail || resolved.email;
         await signInWithEmailAndPassword(auth, targetEmail, password);
+        saveLocalPasswordHint(resolved.handle, password);
         await refreshAuthStatus();
         return { ok: true };
       }
@@ -1196,6 +1262,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Standard email login (e.g., admin Gmail or external Firebase Auth email)
       try {
         await signInWithEmailAndPassword(auth, resolved.email, password);
+        if (resolved.fallbackHandle) {
+          saveLocalPasswordHint(resolved.fallbackHandle, password);
+        }
         await refreshAuthStatus();
         return { ok: true };
       } catch (emailErr: any) {
@@ -1207,6 +1276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const lookedUp = await resolveLookupAuthEmail(resolved.fallbackHandle);
           if (lookedUp.authEmail && !lookedUp.inactive) {
             await signInWithEmailAndPassword(auth, lookedUp.authEmail, password);
+            saveLocalPasswordHint(resolved.fallbackHandle, password);
             await refreshAuthStatus();
             return { ok: true };
           }
@@ -1298,53 +1368,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const created = await createSecondaryAccount(cleanUsername, rawPassword, startingVersion);
       const staffId = `staff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'users', created.uid), {
-        uid: created.uid,
-        staffId,
-        name: String(userData.name || '').trim().slice(0, 120),
-        username: cleanUsername,
-        email: created.authEmail,
-        role: userData.role,
-        province: resolvedProvince,
-        phone: String(userData.phone || '').trim().slice(0, 40),
-        teamOrRoute: String(userData.teamOrRoute || '').trim().slice(0, 160),
-        authVersion: created.version,
-        active: userData.active !== false,
-        password: rawPassword,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      if (lookupExists) {
-        batch.update(doc(db, 'authLookup', cleanUsername), {
-          authEmail: created.authEmail,
-          version: created.version,
-          active: userData.active !== false,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.set(doc(db, 'authLookup', cleanUsername), {
-          username: cleanUsername,
-          authEmail: created.authEmail,
-          version: created.version,
-          active: userData.active !== false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      if (userData.role === 'super_admin') {
-        batch.set(doc(db, 'admins', created.uid), {
-          uid: created.uid,
-          email: created.authEmail,
-          createdAt: serverTimestamp(),
-        });
-      }
+      const commitAddBatch = async (includePasswordField: boolean) => {
+        const batch = writeBatch(db);
+        const safeName = String(userData.name || '').trim().slice(0, 120) || cleanUsername;
+        const userDocPayload = buildFirestoreUserPayload(
+          {
+            uid: created.uid,
+            staffId,
+            name: safeName,
+            username: cleanUsername,
+            email: created.authEmail,
+            role: userData.role,
+            province: resolvedProvince,
+            phone: String(userData.phone || '').trim().slice(0, 40),
+            teamOrRoute: String(userData.teamOrRoute || '').trim().slice(0, 160),
+            authVersion: created.version,
+            active: userData.active !== false,
+            password: rawPassword.slice(0, 100),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          includePasswordField
+        );
+        batch.set(doc(db, 'users', created.uid), userDocPayload);
+        if (lookupExists) {
+          batch.update(doc(db, 'authLookup', cleanUsername), {
+            authEmail: created.authEmail,
+            version: created.version,
+            active: userData.active !== false,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'authLookup', cleanUsername), {
+            username: cleanUsername,
+            authEmail: created.authEmail,
+            version: created.version,
+            active: userData.active !== false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (userData.role === 'super_admin') {
+          batch.set(doc(db, 'admins', created.uid), {
+            uid: created.uid,
+            email: created.authEmail,
+            createdAt: serverTimestamp(),
+          });
+        }
 
-      await batch.commit();
+        await batch.commit();
+      };
+
+      try {
+        await commitAddBatch(true);
+        setIsUserRulesPending(false);
+      } catch (commitErr) {
+        if (!isPermissionDeniedError(commitErr)) throw commitErr;
+        await commitAddBatch(false);
+        setIsUserRulesPending(true);
+      }
+      saveLocalPasswordHint(cleanUsername, rawPassword);
       return { ok: true };
     } catch (err: any) {
       if (isPermissionDeniedError(err)) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${cleanUsername}`);
+        setIsUserRulesPending(true);
+        return {
+          ok: false,
+          code: 'permission-denied',
+          error: formatUserMutationError(err),
+        };
       }
       return { ok: false, error: formatUserMutationError(err) };
     }
@@ -1393,27 +1485,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? 'all'
         : normalizeProvince(updated.province);
 
-    const cleanName = String(updated.name || '').trim().slice(0, 120);
+    const cleanName = String(updated.name || '').trim().slice(0, 120) || existingTarget.name || newUsername;
     const cleanPhone = String(updated.phone || '').trim().slice(0, 40);
     const cleanTeam = String(updated.teamOrRoute || '').trim().slice(0, 160);
+    const boundedPassword = newPassword.slice(0, 100);
+
+    // Local preview / autostart fallback when no live Firebase session is active
+    if (!firebaseUser) {
+      const nextUser: User = {
+        ...existingTarget,
+        name: cleanName,
+        username: newUsername,
+        role: updated.role,
+        province: resolvedProvince,
+        phone: cleanPhone,
+        teamOrRoute: cleanTeam,
+        active: updated.active !== false,
+        authVersion: boundedPassword ? (existingTarget.authVersion || 1) + 1 : existingTarget.authVersion || 1,
+        password: boundedPassword || existingTarget.password,
+      };
+      setCloudUsers((prev) => prev.map((u) => (u.id === updated.id ? nextUser : u)));
+      if (isSelf) {
+        setCurrentUser(nextUser);
+      }
+      if (boundedPassword) {
+        saveLocalPasswordHint(newUsername, boundedPassword);
+      }
+      return { ok: true };
+    }
 
     try {
       // Self update: keep same UID, update password in place via updatePassword if supplied
       if (isSelf) {
-        if (newPassword && auth.currentUser) {
+        if (boundedPassword && auth.currentUser) {
           try {
-            await updatePassword(auth.currentUser, newPassword);
+            await updatePassword(auth.currentUser, boundedPassword);
           } catch (pwErr: any) {
             if (pwErr?.code === 'auth/requires-recent-login') {
               const currentEmail = auth.currentUser.email || existingTarget.email;
-              const currentSecret = existingTarget.password;
+              const currentSecret =
+                localPasswordHintsRef.current[oldUsername] ||
+                (existingTarget.password && existingTarget.password !== '123456'
+                  ? existingTarget.password
+                  : '');
               if (currentEmail && currentSecret) {
                 try {
                   await reauthenticateWithCredential(
                     auth.currentUser,
                     EmailAuthProvider.credential(currentEmail, currentSecret)
                   );
-                  await updatePassword(auth.currentUser, newPassword);
+                  await updatePassword(auth.currentUser, boundedPassword);
                 } catch {
                   return {
                     ok: false,
@@ -1432,13 +1553,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        await updateDoc(doc(db, 'users', updated.id), {
-          name: cleanName,
-          phone: cleanPhone,
-          teamOrRoute: cleanTeam,
-          ...(newPassword ? { password: newPassword } : {}),
-          updatedAt: serverTimestamp(),
-        });
+        try {
+          await updateDoc(doc(db, 'users', updated.id), {
+            name: cleanName,
+            phone: cleanPhone,
+            teamOrRoute: cleanTeam,
+            ...(boundedPassword ? { password: boundedPassword } : {}),
+            updatedAt: serverTimestamp(),
+          });
+          setIsUserRulesPending(false);
+        } catch (selfErr) {
+          if (!isPermissionDeniedError(selfErr) || !boundedPassword) throw selfErr;
+          await updateDoc(doc(db, 'users', updated.id), {
+            name: cleanName,
+            phone: cleanPhone,
+            teamOrRoute: cleanTeam,
+            updatedAt: serverTimestamp(),
+          });
+          setIsUserRulesPending(true);
+        }
+        if (boundedPassword) {
+          saveLocalPasswordHint(oldUsername, boundedPassword);
+        }
         setCurrentUser((prev) =>
           prev && prev.id === updated.id
             ? {
@@ -1446,7 +1582,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 name: cleanName,
                 phone: cleanPhone,
                 teamOrRoute: cleanTeam,
-                ...(newPassword ? { password: newPassword } : {}),
+                ...(boundedPassword ? { password: boundedPassword } : {}),
               }
             : prev
         );
@@ -1454,7 +1590,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // Updating another user WITHOUT changing username or password -> simple Firestore update
-      if (!newPassword && newUsername === oldUsername) {
+      if (!boundedPassword && newUsername === oldUsername) {
         let oldLookupExists = true;
         try {
           const oldLookupSnap = await getDoc(doc(db, 'authLookup', oldUsername));
@@ -1463,42 +1599,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           oldLookupExists = true;
         }
 
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'users', updated.id), {
-          name: cleanName,
-          role: updated.role,
-          province: resolvedProvince,
-          phone: cleanPhone,
-          teamOrRoute: cleanTeam,
-          active: updated.active !== false,
-          password: existingTarget.password || '123456',
-          updatedAt: serverTimestamp(),
-        });
-        if (oldLookupExists) {
-          batch.update(doc(db, 'authLookup', oldUsername), {
+        const commitMetadataBatch = async () => {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', updated.id), {
+            name: cleanName,
+            role: updated.role,
+            province: resolvedProvince,
+            phone: cleanPhone,
+            teamOrRoute: cleanTeam,
             active: updated.active !== false,
             updatedAt: serverTimestamp(),
           });
-        } else {
-          batch.set(doc(db, 'authLookup', oldUsername), {
-            username: oldUsername,
-            authEmail: existingTarget.email,
-            version: existingTarget.authVersion || 1,
-            active: updated.active !== false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        if (updated.role === 'super_admin' && existingTarget.role !== 'super_admin') {
-          batch.set(doc(db, 'admins', updated.id), {
-            uid: updated.id,
-            email: existingTarget.email,
-            createdAt: serverTimestamp(),
-          });
-        } else if (updated.role !== 'super_admin' && existingTarget.role === 'super_admin') {
-          batch.delete(doc(db, 'admins', updated.id));
-        }
-        await batch.commit();
+          if (oldLookupExists) {
+            batch.update(doc(db, 'authLookup', oldUsername), {
+              active: updated.active !== false,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(doc(db, 'authLookup', oldUsername), {
+              username: oldUsername,
+              authEmail: existingTarget.email,
+              version: existingTarget.authVersion || 1,
+              active: updated.active !== false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (updated.role === 'super_admin' && existingTarget.role !== 'super_admin') {
+            batch.set(doc(db, 'admins', updated.id), {
+              uid: updated.id,
+              email: existingTarget.email,
+              createdAt: serverTimestamp(),
+            });
+          } else if (updated.role !== 'super_admin' && existingTarget.role === 'super_admin') {
+            batch.delete(doc(db, 'admins', updated.id));
+          }
+          await batch.commit();
+        };
+
+        await commitMetadataBatch();
         return { ok: true };
       }
 
@@ -1515,59 +1654,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Ignore lookup error
       }
 
-      const created = await createSecondaryAccount(newUsername, newPassword, baseVersion);
+      const created = await createSecondaryAccount(newUsername, boundedPassword, baseVersion);
+      const safeStaffId = toSafeFirestoreId(existingTarget.staffId || updated.id, 'staff');
 
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'users', created.uid), {
-        uid: created.uid,
-        staffId: existingTarget.staffId || updated.id,
-        name: cleanName,
-        username: newUsername,
-        email: created.authEmail,
-        role: updated.role,
-        province: resolvedProvince,
-        phone: cleanPhone,
-        teamOrRoute: cleanTeam,
-        authVersion: created.version,
-        active: updated.active !== false,
-        password: newPassword,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.delete(doc(db, 'users', updated.id));
+      const commitRotationBatch = async (includePasswordField: boolean) => {
+        const batch = writeBatch(db);
+        batch.set(
+          doc(db, 'users', created.uid),
+          buildFirestoreUserPayload(
+            {
+              uid: created.uid,
+              staffId: safeStaffId,
+              name: cleanName,
+              username: newUsername,
+              email: created.authEmail,
+              role: updated.role,
+              province: resolvedProvince,
+              phone: cleanPhone,
+              teamOrRoute: cleanTeam,
+              authVersion: created.version,
+              active: updated.active !== false,
+              password: boundedPassword,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            includePasswordField
+          )
+        );
+        batch.delete(doc(db, 'users', updated.id));
 
-      if (oldUsername !== newUsername && oldUsername !== 'yasser.amer') {
-        batch.delete(doc(db, 'authLookup', oldUsername));
-      }
-      if (targetLookupExists) {
-        batch.update(doc(db, 'authLookup', newUsername), {
-          authEmail: created.authEmail,
-          version: created.version,
-          active: updated.active !== false,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.set(doc(db, 'authLookup', newUsername), {
-          username: newUsername,
-          authEmail: created.authEmail,
-          version: created.version,
-          active: updated.active !== false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+        if (oldUsername !== newUsername && oldUsername !== 'yasser.amer') {
+          batch.delete(doc(db, 'authLookup', oldUsername));
+        }
+        if (targetLookupExists) {
+          batch.update(doc(db, 'authLookup', newUsername), {
+            authEmail: created.authEmail,
+            version: created.version,
+            active: updated.active !== false,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'authLookup', newUsername), {
+            username: newUsername,
+            authEmail: created.authEmail,
+            version: created.version,
+            active: updated.active !== false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
 
-      if (existingTarget.role === 'super_admin') {
-        batch.delete(doc(db, 'admins', updated.id));
+        if (existingTarget.role === 'super_admin') {
+          batch.delete(doc(db, 'admins', updated.id));
+        }
+        if (updated.role === 'super_admin') {
+          batch.set(doc(db, 'admins', created.uid), {
+            uid: created.uid,
+            email: created.authEmail,
+            createdAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      };
+
+      try {
+        await commitRotationBatch(true);
+        setIsUserRulesPending(false);
+      } catch (rotationErr) {
+        if (!isPermissionDeniedError(rotationErr)) throw rotationErr;
+        await commitRotationBatch(false);
+        setIsUserRulesPending(true);
       }
-      if (updated.role === 'super_admin') {
-        batch.set(doc(db, 'admins', created.uid), {
-          uid: created.uid,
-          email: created.authEmail,
-          createdAt: serverTimestamp(),
-        });
+      if (oldUsername !== newUsername && localPasswordHintsRef.current[oldUsername]) {
+        const nextHints = { ...localPasswordHintsRef.current };
+        delete nextHints[oldUsername];
+        localPasswordHintsRef.current = nextHints;
+        try {
+          localStorage.setItem('sda_pw_hints_v1', JSON.stringify(nextHints));
+        } catch {
+          // ignore storage errors
+        }
       }
-      await batch.commit();
+      saveLocalPasswordHint(newUsername, boundedPassword);
 
       // Re-link historical visits/fieldReports that referenced the rotated UID
       try {
@@ -1603,7 +1771,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true };
     } catch (error: any) {
       if (isPermissionDeniedError(error)) {
-        handleFirestoreError(error, OperationType.UPDATE, `users/${updated.id}`);
+        setIsUserRulesPending(true);
+        return {
+          ok: false,
+          code: 'permission-denied',
+          error: formatUserMutationError(error),
+        };
       }
       return { ok: false, error: formatUserMutationError(error) };
     }
@@ -2046,6 +2219,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isFirestoreMissing,
         isFirestoreRulesMissing,
         isCatalogRulesPending,
+        isUserRulesPending,
         authNotice,
         clearAuthNotice,
         refreshAuthStatus,

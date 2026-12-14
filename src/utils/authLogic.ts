@@ -111,4 +111,69 @@ export function formatUserMutationError(err: unknown): string {
   return 'حدث خطأ أثناء حفظ بيانات الحساب وكلمة المرور. يرجى المحاولة مرة أخرى.';
 }
 
+export function resolveDisplayedPassword(
+  cloudPassword: unknown,
+  username: string,
+  localHints: Record<string, string>
+): string {
+  const cleanCloud = typeof cloudPassword === 'string' ? cloudPassword.trim() : '';
+  if (cleanCloud) {
+    return cleanCloud;
+  }
+  const cleanUser = normalizeUsernameHandle(username);
+  const hint = cleanUser ? localHints[cleanUser]?.trim() : '';
+  return hint || '123456';
+}
 
+export function buildFirestoreUserPayload<T extends Record<string, unknown>>(
+  payload: T,
+  includePasswordField: boolean
+): Record<string, unknown> {
+  if (includePasswordField) {
+    return { ...payload };
+  }
+  const copy: Record<string, unknown> = { ...payload };
+  delete copy.password;
+  return copy;
+}
+
+export interface BulkPasswordDraftItem {
+  userId: string;
+  name: string;
+  username: string;
+  password: string;
+}
+
+export interface BulkPasswordValidationResult {
+  valid: BulkPasswordDraftItem[];
+  errors: Record<string, string>;
+}
+
+export function prepareBulkPasswordUpdates(
+  drafts: Record<string, string>,
+  users: Array<{ id: string; name: string; username: string }>
+): BulkPasswordValidationResult {
+  const valid: BulkPasswordDraftItem[] = [];
+  const errors: Record<string, string> = {};
+
+  for (const u of users) {
+    const raw = (drafts[u.id] || '').trim();
+    if (!raw) continue;
+    if (raw.length < 6) {
+      errors[u.id] = 'يجب أن لا تقل كلمة المرور عن 6 أحرف أو أرقام';
+      continue;
+    }
+    if (raw.length > 100) {
+      errors[u.id] = 'يجب أن لا تتجاوز كلمة المرور 100 حرف';
+      continue;
+    }
+    valid.push({
+      userId: u.id,
+      name: u.name,
+      username: normalizeUsernameHandle(u.username),
+      password: raw,
+    });
+  }
+
+  return { valid, errors };
+}

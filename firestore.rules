@@ -53,10 +53,16 @@ service cloud.firestore {
         && authEmailLower().matches('^yasser\\.amer(\\.v[0-9]+)?@sda(-auth)?\\.local$');
     }
 
-    // After initial setup, only explicit records in /admins/{uid} grant super_admin privileges.
+    // After initial setup, explicit records in /admins/{uid} or an active super_admin
+    // profile in /users/{uid} (immutable by non-admins) grant super_admin privileges.
     function isAdmin() {
       return isAuthenticatedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          userDocExists() &&
+          userDoc().active == true &&
+          userDoc().role == 'super_admin'
+        ) ||
         isFirstRunAdminCandidate()
       );
     }

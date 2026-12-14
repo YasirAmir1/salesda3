@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildFirestoreUserPayload,
   formatUserMutationError,
   isUserPasswordVisible,
   isValidUsernameFormat,
   normalizeUsernameHandle,
+  prepareBulkPasswordUpdates,
+  resolveDisplayedPassword,
   resolveLoginIdentifier,
   toAuthEmail,
   toggleUserPasswordState,
@@ -94,3 +97,49 @@ test('formatUserMutationError maps Firebase Auth and Firestore errors to Arabic 
   assert.match(formatUserMutationError(new Error('unknown')), /حدث خطأ أثناء حفظ/);
 });
 
+test('resolveDisplayedPassword prefers cloud password, then local hint, then default', () => {
+  assert.equal(
+    resolveDisplayedPassword('secret99', 'mustafa.fadhil', { 'mustafa.fadhil': 'mustafa001' }),
+    'secret99'
+  );
+  assert.equal(
+    resolveDisplayedPassword(undefined, 'Mustafa.Fadhil', { 'mustafa.fadhil': 'mustafa001' }),
+    'mustafa001'
+  );
+  assert.equal(resolveDisplayedPassword('', 'unknown.user', {}), '123456');
+});
+
+test('buildFirestoreUserPayload strips password key cleanly when rules do not allow it yet', () => {
+  const base = { uid: 'u1', name: 'مصطفى', password: 'mustafa001' };
+  const withPw = buildFirestoreUserPayload(base, true);
+  const withoutPw = buildFirestoreUserPayload(base, false);
+  assert.equal(withPw.password, 'mustafa001');
+  assert.equal('password' in withoutPw, false);
+  assert.equal(withoutPw.uid, 'u1');
+});
+
+test('prepareBulkPasswordUpdates validates drafts and returns clean updates and per-user errors', () => {
+  const users = [
+    { id: 'u1', name: 'مصطفى فاضل', username: 'Mustafa.Fadhil' },
+    { id: 'u2', name: 'عمر عبدالرحمن', username: 'omar.diyala' },
+    { id: 'u3', name: 'محمد ذياب', username: 'mohammed.tikrit' },
+  ];
+  const res = prepareBulkPasswordUpdates(
+    {
+      u1: '  mustafa001 ',
+      u2: '123',
+      u3: '   ',
+    },
+    users
+  );
+  assert.deepEqual(res.valid, [
+    {
+      userId: 'u1',
+      name: 'مصطفى فاضل',
+      username: 'mustafa.fadhil',
+      password: 'mustafa001',
+    },
+  ]);
+  assert.equal(typeof res.errors.u2, 'string');
+  assert.equal('u3' in res.errors, false);
+});
