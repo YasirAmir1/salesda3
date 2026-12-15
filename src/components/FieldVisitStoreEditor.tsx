@@ -35,8 +35,10 @@ import {
   getMatrixCellKey,
   MATRIX_CELL_META,
   MATRIX_STATUS_ORDER,
+  resolveCatalogProductMatch,
 } from '../utils/fieldVisitLogic';
-import { formatNumber, formatWeight } from '../utils/formatters';
+import { formatNumber } from '../utils/formatters';
+import { formatAutoSaveTime } from '../utils/autoSaveStorage';
 import { PrintableFieldVisitReport } from './PrintableFieldVisitReport';
 import { exportElementToA4Pdf } from '../utils/pdfExport';
 
@@ -99,6 +101,8 @@ interface Props {
   addCatalogProduct: (product: Omit<Product, 'id' | 'createdAt'>) => Promise<Product | null>;
   addCategory: (category: string) => Promise<void>;
   hideBanner?: boolean;
+  autoSavedTimestamp?: number | null;
+  isAutoSaving?: boolean;
 }
 
 export const FieldVisitStoreEditor: React.FC<Props> = ({
@@ -127,6 +131,8 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   addCatalogProduct,
   addCategory,
   hideBanner = false,
+  autoSavedTimestamp,
+  isAutoSaving = false,
 }) => {
   // Per-store narrative inputs
   const [newActivity, setNewActivity] = useState('');
@@ -134,13 +140,11 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   const [newRecommendation, setNewRecommendation] = useState('');
 
   // Per-store available item entry state
+  const [selectedAvailableCatalogId, setSelectedAvailableCatalogId] = useState<string>('');
   const [entryCategory, setEntryCategory] = useState<string>(categories[0] || 'قشطة');
   const [customCategory, setCustomCategory] = useState<string>('');
   const [entryProductName, setEntryProductName] = useState<string>('');
-  const [entryWeightValue, setEntryWeightValue] = useState<number>(100);
-  const [entryWeightUnit, setEntryWeightUnit] = useState<'g' | 'kg'>('g');
-  const [entryUnitsPerCarton, setEntryUnitsPerCarton] = useState<number>(24);
-  const [inputQty, setInputQty] = useState<number>(10);
+  const [matchedCatalogCategory, setMatchedCatalogCategory] = useState<string | null>(null);
   const [itemEntryError, setItemEntryError] = useState<string | null>(null);
 
   // Per-store unavailable item entry state
@@ -227,17 +231,6 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
     });
   };
 
-  const totalAvailableQty = useMemo(
-    () => availableItems.reduce((sum, i) => sum + (Number(i.qty) || 0), 0),
-    [availableItems]
-  );
-  const totalAvailableWeightKg = useMemo(
-    () => availableItems.reduce((sum, i) => sum + (Number(i.totalWeightKg) || 0), 0),
-    [availableItems]
-  );
-
-  const previewWeightKg =
-    (entryWeightUnit === 'kg' ? entryWeightValue : entryWeightValue / 1000) * inputQty;
 
   // Bullet handlers scoped strictly to this store
   const addStoreBullet = (
@@ -276,6 +269,37 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
   };
 
   // Available items handlers
+  const handleSelectAvailableCatalogProduct = (prodId: string) => {
+    setSelectedAvailableCatalogId(prodId);
+    setItemEntryError(null);
+    if (!prodId) {
+      setMatchedCatalogCategory(null);
+      return;
+    }
+    const matched = resolveCatalogProductMatch('', products, prodId);
+    if (matched) {
+      setEntryProductName(matched.name);
+      setEntryCategory(matched.category || categories[0] || 'قشطة');
+      setCustomCategory('');
+      setMatchedCatalogCategory(matched.category || null);
+    }
+  };
+
+  const handleAvailableProductNameChange = (value: string) => {
+    setEntryProductName(value);
+    setItemEntryError(null);
+    const matched = resolveCatalogProductMatch(value, products);
+    if (matched) {
+      setSelectedAvailableCatalogId(matched.id);
+      setEntryCategory(matched.category || categories[0] || 'قشطة');
+      setCustomCategory('');
+      setMatchedCatalogCategory(matched.category || null);
+    } else {
+      setSelectedAvailableCatalogId('');
+      setMatchedCatalogCategory(null);
+    }
+  };
+
   const handleInsertAvailableItem = async () => {
     setItemEntryError(null);
     const trimmedName = entryProductName.trim();
@@ -284,32 +308,35 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
       setItemEntryError('يرجى كتابة اسم المنتج');
       return;
     }
-    if (inputQty < 0) {
-      setItemEntryError('يرجى إدخال كمية صحيحة (صفر أو أكثر)');
-      return;
-    }
 
-    const numericWeight = Number(entryWeightValue) > 0 ? Number(entryWeightValue) : 100;
-    const unitWeightKg = entryWeightUnit === 'kg' ? numericWeight : numericWeight / 1000;
+    const matchedFromCatalog = resolveCatalogProductMatch(
+      trimmedName,
+      products,
+      selectedAvailableCatalogId
+    );
+
     const resolvedCat =
-      entryCategory === '__custom__'
+      matchedFromCatalog?.category?.trim() ||
+      (entryCategory === '__custom__'
         ? customCategory.trim() || 'أصناف متنوعة'
-        : entryCategory.trim() || 'أصناف متنوعة';
+        : entryCategory.trim() || 'أصناف متنوعة');
 
     await addCategory(resolvedCat);
 
-    let matchedProd: Product | undefined | null = products.find(
-      (p) => p.name.trim() === trimmedName && p.category.trim() === resolvedCat
-    );
+    let matchedProd: Product | undefined | null =
+      matchedFromCatalog ||
+      products.find(
+        (p) => p.name.trim() === trimmedName && p.category.trim() === resolvedCat
+      );
 
     if (!matchedProd) {
       matchedProd = await addCatalogProduct({
         name: trimmedName,
         category: resolvedCat,
-        unitWeightKg,
-        unitWeightInput: numericWeight,
-        weightUnit: entryWeightUnit,
-        unitsPerCarton: entryUnitsPerCarton || 24,
+        unitWeightKg: 0.1,
+        unitWeightInput: 100,
+        weightUnit: 'g',
+        unitsPerCarton: 24,
         isCustom: true,
       });
     }
@@ -319,52 +346,33 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
       return;
     }
 
-    const existingIndex = availableItems.findIndex(
+    const alreadyListed = availableItems.some(
       (i) =>
         i.productId === matchedProd!.id ||
-        (i.productName === trimmedName && i.category === resolvedCat)
+        (i.productName.trim() === trimmedName && i.category.trim() === resolvedCat)
     );
 
-    let nextItems: VisitItem[];
-    if (existingIndex >= 0) {
-      nextItems = availableItems.map((item, idx) =>
-        idx === existingIndex
-          ? {
-              ...item,
-              qty: item.qty + inputQty,
-              unitWeightKg,
-              totalWeightKg: (item.qty + inputQty) * unitWeightKg,
-            }
-          : item
-      );
-    } else {
-      const newItem: VisitItem = {
-        productId: matchedProd.id,
-        productName: trimmedName,
-        category: resolvedCat,
-        qty: inputQty,
-        unitWeightKg,
-        totalWeightKg: inputQty * unitWeightKg,
-        unitsPerCarton: matchedProd.unitsPerCarton || entryUnitsPerCarton,
-      };
-      nextItems = [newItem, ...availableItems];
+    if (alreadyListed) {
+      setItemEntryError('هذا المنتج مضاف مسبقاً في قائمة الأصناف المتوفرة لهذا المحل');
+      return;
     }
 
-    onUpdateStore(store.id, { availableItems: nextItems });
+    const unitWeightKg = matchedProd.unitWeightKg > 0 ? matchedProd.unitWeightKg : 0.1;
+    const newItem: VisitItem = {
+      productId: matchedProd.id,
+      productName: trimmedName,
+      category: resolvedCat,
+      qty: 1,
+      unitWeightKg,
+      totalWeightKg: unitWeightKg,
+      unitsPerCarton: matchedProd.unitsPerCarton || 24,
+    };
+
+    onUpdateStore(store.id, { availableItems: [newItem, ...availableItems] });
+    setSelectedAvailableCatalogId('');
     setEntryProductName('');
     setCustomCategory('');
-    setInputQty(10);
-  };
-
-  const handleUpdateAvailableQty = (productId: string, newQty: number) => {
-    if (newQty < 0) return;
-    onUpdateStore(store.id, {
-      availableItems: availableItems.map((item) =>
-        item.productId === productId
-          ? { ...item, qty: newQty, totalWeightKg: newQty * item.unitWeightKg }
-          : item
-      ),
-    });
+    setMatchedCatalogCategory(null);
   };
 
   const handleRemoveAvailableItem = (productId: string) => {
@@ -449,8 +457,7 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
               </div>
               <h3 className="text-base sm:text-lg font-black truncate">{store.storeName}</h3>
               <div className="text-[11px] text-slate-300 font-semibold mt-0.5 tabular-nums">
-                متوفر: {formatNumber(availableItems.length, 0)} صنف (
-                {formatWeight(totalAvailableWeightKg).text}) · نواقص:{' '}
+                متوفر: {formatNumber(availableItems.length, 0)} صنف · نواقص:{' '}
                 {formatNumber(unavailableItems.length, 0)} · صور: {formatNumber(storePhotos.length, 0)}
               </div>
             </div>
@@ -483,17 +490,40 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
 
       {/* Section 1: بيانات المحل وتاريخ الزيارة وحالته */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
-        <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-          <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
-            <Store className="w-4 h-4" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <Store className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
+                أولاً: بطاقة تعريف المحل
+              </h4>
+              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                بيانات المحل الأساسية وتاريخ الزيارة الخاصة بهذه الورقة
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
-              أولاً: بطاقة تعريف المحل وحالة الزيارة
-            </h4>
-            <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-              بيانات المحل الأساسية ومؤشرات التغطية الخاصة بهذه الورقة
-            </p>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 self-start sm:self-auto tabular-nums">
+            {isAutoSaving ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                <span className="text-amber-700 dark:text-amber-300 font-black">جاري الحفظ التلقائي...</span>
+              </>
+            ) : autoSavedTimestamp ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-emerald-800 dark:text-emerald-300 font-extrabold">
+                  {formatAutoSaveTime(autoSavedTimestamp)}
+                </span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>محفوظ محلياً</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -542,126 +572,99 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
               ))}
             </div>
           </div>
-
-          <div className="col-span-1">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              صاحب المحل / المسؤول
-            </label>
-            <input
-              type="text"
-              value={store.ownerName || ''}
-              onChange={(e) => onUpdateStore(store.id, { ownerName: e.target.value })}
-              placeholder="الاسم إن وجد..."
-              className="w-full min-h-[44px] px-2.5 sm:px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:border-indigo-600 outline-none"
-            />
-          </div>
-
-          <div className="col-span-1">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">رقم الهاتف</label>
-            <input
-              type="tel"
-              dir="ltr"
-              value={store.phone || ''}
-              onChange={(e) => onUpdateStore(store.id, { phone: e.target.value })}
-              placeholder="0770..."
-              className="w-full min-h-[44px] px-2.5 sm:px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:border-indigo-600 outline-none text-right tabular-nums"
-            />
-          </div>
-
-          <div className="col-span-2">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              ملاحظات عامة للمحل
-            </label>
-            <input
-              type="text"
-              value={store.note}
-              onChange={(e) => onUpdateStore(store.id, { note: e.target.value })}
-              placeholder="فاتورة، مرتجع، منتهي الصلاحية، تفاوض..."
-              className="w-full min-h-[44px] px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:border-indigo-600 outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Store Status Flags */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-black text-slate-700 dark:text-slate-300 ml-1">نتيجة الزيارة:</span>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateStore(store.id, { hasOrderOrInvoice: !store.hasOrderOrInvoice })
-            }
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black cursor-pointer transition-colors ${
-              store.hasOrderOrInvoice
-                ? 'bg-indigo-700 text-white border-indigo-700'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            ✓ طلب / فاتورة
-          </button>
-          <button
-            type="button"
-            onClick={() => onUpdateStore(store.id, { isReactivated: !store.isReactivated })}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black cursor-pointer transition-colors ${
-              store.isReactivated
-                ? 'bg-emerald-700 text-white border-emerald-700'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            ★ إعادة تفعيل
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateStore(store.id, {
-                hasReturnsOrCompetition: !store.hasReturnsOrCompetition,
-              })
-            }
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-black cursor-pointer transition-colors ${
-              store.hasReturnsOrCompetition
-                ? 'bg-amber-600 text-white border-amber-700'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
-          >
-            ! مرتجع / منافسة
-          </button>
         </div>
       </section>
 
-      {/* Section 2: تسجيل الأصناف المتوفرة عند الزبون */}
+      {/* Section 2: جرد الأصناف المتوفرة لدى المحل */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
               <Package className="w-4 h-4" />
             </div>
-            <div>
-              <h4 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
-                ثانياً: جرد الأصناف المتوفرة لدى المحل
-              </h4>
-              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                أدخل الصنف المتوفر ووزن القطعة والكمية لحساب الوزن الإجمالي تلقائياً
-              </p>
-            </div>
+              <div>
+                <h4 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
+                  ثانياً: جرد الأصناف المتوفرة لدى المحل
+                </h4>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  اختر أو اكتب اسم المنتج ليتم جلب صنفه تلقائياً من كتالوج الأصناف وإدراجه في التقرير
+                </p>
+              </div>
           </div>
 
           <div className="text-xs font-black text-indigo-950 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-3 py-1.5 rounded-xl tabular-nums self-start sm:self-auto">
-            {formatNumber(availableItems.length, 0)} صنف · {formatNumber(totalAvailableQty, 0)}{' '}
-            قطعة · {formatWeight(totalAvailableWeightKg).text}
+            {formatNumber(availableItems.length, 0)} صنف متوفر
           </div>
         </div>
 
-        {/* Available Entry Form */}
+        {/* Available Entry Form (Catalog Product -> Auto-fetched Category, no piece/weight) */}
         <div className="p-3 sm:p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-            <div className="col-span-2 sm:col-span-3 space-y-1.5">
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">اختيار الصنف</label>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-4">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                اختيار المنتج من كتالوج الأصناف
+              </label>
+              <select
+                value={selectedAvailableCatalogId}
+                onChange={(e) => handleSelectAvailableCatalogProduct(e.target.value)}
+                aria-label="اختيار المنتج من كتالوج الأصناف"
+                className="w-full min-h-[44px] sm:min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
+              >
+                <option value="">-- اختر منتجاً من الكتالوج --</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.category})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-4">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                اسم المنتج <span className="text-rose-600 dark:text-rose-400">*</span>
+              </label>
+              <input
+                type="text"
+                list="catalog-products-suggestions"
+                value={entryProductName}
+                onChange={(e) => handleAvailableProductNameChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleInsertAvailableItem();
+                  }
+                }}
+                placeholder="اكتب اسم المنتج أو اختر..."
+                className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
+              />
+              <datalist id="catalog-products-suggestions">
+                {products.map((p) => (
+                  <option key={p.id} value={p.name}>
+                    {p.category}
+                  </option>
+                ))}
+              </datalist>
+            </div>
+
+            <div className="sm:col-span-2 space-y-1.5">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                الصنف {matchedCatalogCategory ? '(من الكتالوج)' : ''}
+              </label>
               <select
                 value={entryCategory}
-                onChange={(e) => setEntryCategory(e.target.value)}
+                onChange={(e) => {
+                  setEntryCategory(e.target.value);
+                  setMatchedCatalogCategory(null);
+                }}
                 aria-label="اختيار الصنف"
                 className="w-full min-h-[44px] sm:min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
               >
-                {categories.map((c) => (
+                {Array.from(
+                  new Set([
+                    ...categories,
+                    ...(matchedCatalogCategory ? [matchedCatalogCategory] : []),
+                  ])
+                ).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -679,81 +682,7 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
               )}
             </div>
 
-            <div className="col-span-2 sm:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                اسم المنتج <span className="text-rose-600 dark:text-rose-400">*</span>
-              </label>
-              <input
-                type="text"
-                list="catalog-products-suggestions"
-                value={entryProductName}
-                onChange={(e) => {
-                  setEntryProductName(e.target.value);
-                  setItemEntryError(null);
-                  const matched = products.find(
-                    (p) => p.name.trim().toLowerCase() === e.target.value.trim().toLowerCase()
-                  );
-                  if (matched) {
-                    if (matched.category && categories.includes(matched.category)) {
-                      setEntryCategory(matched.category);
-                    }
-                    if (matched.unitWeightInput > 0) {
-                      setEntryWeightValue(matched.unitWeightInput);
-                    }
-                    if (matched.weightUnit) {
-                      setEntryWeightUnit(matched.weightUnit);
-                    }
-                  }
-                }}
-                placeholder="اكتب اسم المنتج أو اختر..."
-                className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
-              />
-              <datalist id="catalog-products-suggestions">
-                {products.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.category} - {p.unitWeightInput} {p.weightUnit === 'kg' ? 'كغم' : 'غم'}
-                  </option>
-                ))}
-              </datalist>
-            </div>
-
-            <div className="col-span-1 sm:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">وزن القطعة</label>
-              <div className="flex gap-1">
-                <input
-                  type="number"
-                  step="0.001"
-                  min="0.001"
-                  value={entryWeightValue}
-                  onChange={(e) =>
-                    setEntryWeightValue(Math.max(0.001, parseFloat(e.target.value) || 0))
-                  }
-                  className="w-full min-h-[44px] sm:min-h-[40px] px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 text-center tabular-nums"
-                />
-                <select
-                  value={entryWeightUnit}
-                  onChange={(e) => setEntryWeightUnit(e.target.value as 'g' | 'kg')}
-                  aria-label="وحدة الوزن"
-                  className="min-h-[44px] sm:min-h-[40px] px-1.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200"
-                >
-                  <option value="g">غم</option>
-                  <option value="kg">كغم</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="col-span-1 sm:col-span-1">
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">القطع</label>
-              <input
-                type="number"
-                min="0"
-                value={inputQty}
-                onChange={(e) => setInputQty(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full min-h-[44px] sm:min-h-[40px] px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-slate-100 text-center tabular-nums"
-              />
-            </div>
-
-            <div className="col-span-2 sm:col-span-2 flex items-end">
+            <div className="sm:col-span-2 flex items-end">
               <button
                 type="button"
                 onClick={handleInsertAvailableItem}
@@ -765,17 +694,13 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
             </div>
           </div>
 
-          {entryProductName.trim() && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 tabular-nums">
-              <span>
-                المنتج: <strong>{entryProductName}</strong> ·{' '}
-                {entryCategory === '__custom__'
-                  ? customCategory.trim() || 'أصناف متنوعة'
-                  : entryCategory}
-              </span>
-              <span>
-                الوزن المحتسب: <strong>{formatNumber(previewWeightKg, 2)} كغم</strong>
-              </span>
+          {matchedCatalogCategory && (
+            <div
+              data-testid="catalog-category-autofetch-badge"
+              className="text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>تم جلب الصنف من كتالوج الأصناف تلقائياً: {matchedCatalogCategory}</span>
             </div>
           )}
 
@@ -793,50 +718,23 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
             {/* Mobile Cards */}
             <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900 tabular-nums">
               {availableItems.map((item, idx) => (
-                <div key={item.productId} className="p-3 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                        #{formatNumber(idx + 1, 0)} · {item.category}
-                      </div>
-                      <div className="font-black text-xs text-slate-950 dark:text-slate-100 mt-0.5">
-                        {item.productName}
-                      </div>
+                <div key={item.productId} className="p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      #{formatNumber(idx + 1, 0)} · {item.category}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveAvailableItem(item.productId)}
-                      aria-label={`حذف ${item.productName}`}
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-lg cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">القطع:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={item.qty}
-                        onChange={(e) =>
-                          handleUpdateAvailableQty(
-                            item.productId,
-                            Math.max(0, parseInt(e.target.value) || 0)
-                          )
-                        }
-                        className="w-20 min-h-[38px] px-2 py-1 text-center font-black text-indigo-800 dark:text-indigo-300 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs tabular-nums"
-                      />
-                    </div>
-                    <div className="text-left">
-                      <div className="text-xs font-black text-slate-950 dark:text-slate-100">
-                        {formatNumber(item.totalWeightKg, 2)} كغم
-                      </div>
-                      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        وزن القطعة {formatNumber(item.unitWeightKg, 3)} كغم
-                      </div>
+                    <div className="font-black text-xs text-slate-950 dark:text-slate-100 mt-0.5">
+                      {item.productName}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAvailableItem(item.productId)}
+                    aria-label={`حذف ${item.productName}`}
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-lg cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               ))}
             </div>
@@ -849,9 +747,6 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
                     <th className="py-2.5 px-3 font-black w-12 text-center">#</th>
                     <th className="py-2.5 px-3 font-black">صنف المنتج</th>
                     <th className="py-2.5 px-3 font-black">اسم المنتج</th>
-                    <th className="py-2.5 px-3 font-black text-center">الكمية (قطعة)</th>
-                    <th className="py-2.5 px-3 font-black text-center">وزن القطعة</th>
-                    <th className="py-2.5 px-3 font-black text-center">إجمالي الوزن</th>
                     <th className="py-2.5 px-3 font-black text-center w-16">حذف</th>
                   </tr>
                 </thead>
@@ -863,26 +758,6 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300">{item.category}</td>
                       <td className="py-2.5 px-3 font-black text-slate-950 dark:text-slate-100">{item.productName}</td>
-                      <td className="py-2.5 px-3 text-center">
-                        <input
-                          type="number"
-                          min="0"
-                          value={item.qty}
-                          onChange={(e) =>
-                            handleUpdateAvailableQty(
-                              item.productId,
-                              Math.max(0, parseInt(e.target.value) || 0)
-                            )
-                          }
-                          className="w-20 min-h-[34px] px-2 py-1 text-center font-black text-indigo-800 dark:text-indigo-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300 font-semibold">
-                        {formatNumber(item.unitWeightKg, 3)} كغم
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-black text-slate-950 dark:text-slate-100">
-                        {formatNumber(item.totalWeightKg, 2)} كغم
-                      </td>
                       <td className="py-2.5 px-3 text-center">
                         <button
                           type="button"

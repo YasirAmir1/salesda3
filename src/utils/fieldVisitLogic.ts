@@ -5,6 +5,7 @@ import {
   FieldVisitReport,
   FieldVisitStoreColumn,
   MatrixCellStatus,
+  Product,
   StoreType,
   UnavailableVisitItem,
   User,
@@ -373,3 +374,230 @@ export function resolveStoreFieldReport(
   };
 }
 
+export function formatFieldReportBadgeTitle(
+  reportNumber: number,
+  province: string,
+  date: string
+): string {
+  const safeNum = Math.max(1, Math.floor(Number(reportNumber) || 1));
+  return `تقرير محلات رقم (${safeNum}) ${province} بتاريخ ${date}`;
+}
+
+function normalizeProductMatchKey(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export function resolveCatalogProductMatch(
+  productInput: string,
+  products: Product[],
+  selectedProductId?: string
+): Product | undefined {
+  if (selectedProductId) {
+    const byId = products.find((p) => p.id === selectedProductId);
+    if (byId) return byId;
+  }
+
+  const normalizedInput = normalizeProductMatchKey(productInput);
+  if (!normalizedInput) return undefined;
+
+  // 1. Exact trimmed/normalized match
+  const exact = products.find(
+    (p) => normalizeProductMatchKey(p.name) === normalizedInput
+  );
+  if (exact) return exact;
+
+  // 2. Match format "productName (category)" or "productName - code" if user selected a formatted option
+  return products.find((p) => {
+    const nameKey = normalizeProductMatchKey(p.name);
+    const withCat = normalizeProductMatchKey(`${p.name} (${p.category})`);
+    return normalizedInput === nameKey || normalizedInput === withCat;
+  });
+}
+
+export interface ManagerFilterOption {
+  key: string;
+  authorName: string;
+  toursCount: number;
+  storesCount: number;
+}
+
+export function getFieldReportManagerKey(
+  report: Pick<FieldVisitReport, 'authorId' | 'authorName'>
+): string {
+  const id = String(report.authorId || '').trim();
+  if (id && id !== 'draft-author') return id;
+  return String(report.authorName || '').trim() || 'manager';
+}
+
+export function buildAllToursManagerReports(params: {
+  savedReports: FieldVisitReport[];
+  currentDraft: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'>;
+  selectedReportId: string | null;
+  currentUser: Pick<User, 'id' | 'name'> | null;
+  managerFilter?: string;
+}): FieldVisitReport[] {
+  const {
+    savedReports,
+    currentDraft,
+    selectedReportId,
+    currentUser,
+    managerFilter = '__all__',
+  } = params;
+
+  const nowIso = new Date().toISOString();
+  const merged: FieldVisitReport[] = savedReports.map((rep) => {
+    if (selectedReportId && rep.id === selectedReportId) {
+      return {
+        ...rep,
+        ...currentDraft,
+        stores: currentDraft.stores,
+      };
+    }
+    return rep;
+  });
+
+  const hasSavedDraftMatch = Boolean(
+    selectedReportId && savedReports.some((r) => r.id === selectedReportId)
+  );
+  if (!hasSavedDraftMatch && currentDraft.stores.length > 0) {
+    merged.unshift({
+      id: selectedReportId || 'draft-unsaved-tour',
+      authorId: currentUser?.id || 'draft-author',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      ...currentDraft,
+      authorName: currentDraft.authorName || currentUser?.name || 'مدير المبيعات',
+    });
+  }
+
+  const nonEmptyTours = merged.filter((r) => (r.stores?.length || 0) > 0);
+  if (!managerFilter || managerFilter === '__all__') {
+    return nonEmptyTours;
+  }
+
+  return nonEmptyTours.filter((r) => getFieldReportManagerKey(r) === managerFilter);
+}
+
+export function extractManagerFilterOptions(
+  reports: FieldVisitReport[]
+): ManagerFilterOption[] {
+  const map = new Map<string, ManagerFilterOption>();
+  reports.forEach((rep) => {
+    const key = getFieldReportManagerKey(rep);
+    const existing = map.get(key);
+    const storesCount = rep.stores?.length || 0;
+    if (existing) {
+      existing.toursCount += 1;
+      existing.storesCount += storesCount;
+    } else {
+      map.set(key, {
+        key,
+        authorName: rep.authorName || 'مدير المبيعات',
+        toursCount: 1,
+        storesCount,
+      });
+    }
+  });
+  return Array.from(map.values());
+}
+
+export function getTourStoreCompositeKey(reportId: string, storeId: string): string {
+  return `${reportId}__${storeId}`;
+}
+
+export function filterReportsBySelectedStores(
+  reports: FieldVisitReport[],
+  selectedKeys: Set<string>
+): FieldVisitReport[] {
+  if (selectedKeys.size === 0) return [];
+  return reports
+    .map((rep) => ({
+      ...rep,
+      stores: (rep.stores || []).filter((st) =>
+        selectedKeys.has(getTourStoreCompositeKey(rep.id, st.id))
+      ),
+    }))
+    .filter((rep) => rep.stores.length > 0);
+}
+
+export interface StorePhotoPlacement {
+  underUnavailableIndices: number[];
+  bottomIndices: number[];
+  bottomColumns: 1 | 2 | 3 | 4 | 5;
+  isEnlargedLayout: boolean;
+}
+
+export function computeStorePhotoPlacement(params: {
+  availableCount: number;
+  unavailableCount: number;
+  interactiveSlots: boolean;
+  uploadedCount: number;
+  shelfStatusCount?: number;
+}): StorePhotoPlacement {
+  const {
+    availableCount,
+    unavailableCount,
+    interactiveSlots,
+    uploadedCount,
+    shelfStatusCount = 0,
+  } = params;
+  const totalCount = interactiveSlots ? 5 : Math.min(5, Math.max(0, uploadedCount));
+  if (totalCount === 0) {
+    return {
+      underUnavailableIndices: [],
+      bottomIndices: [],
+      bottomColumns: 3,
+      isEnlargedLayout: false,
+    };
+  }
+
+  let desiredUnderCount = 0;
+  if (shelfStatusCount > 0) {
+    // When shelf status card is placed in the left column under unavailable items
+    const leftRowsEstimate = unavailableCount + Math.ceil(shelfStatusCount / 2);
+    // If available table is significantly taller, we have room for 1 photo in the left column under Section 5
+    if (availableCount >= leftRowsEstimate + 6 && totalCount >= 2) {
+      desiredUnderCount = 1;
+    }
+  } else {
+    // Standard layout when Section 5 has no shelf statuses
+    if (unavailableCount <= 5 && totalCount >= 3) {
+      desiredUnderCount = 2;
+    } else if (unavailableCount <= 5 && totalCount >= 1 && interactiveSlots) {
+      desiredUnderCount = 1;
+    } else if (availableCount >= 6 && unavailableCount <= 5) {
+      desiredUnderCount = 2;
+    }
+  }
+
+  if (desiredUnderCount === 0) {
+    const indices = Array.from({ length: totalCount }, (_, i) => i);
+    const cols = Math.min(4, Math.max(1, totalCount)) as 1 | 2 | 3 | 4 | 5;
+    return {
+      underUnavailableIndices: [],
+      bottomIndices: indices,
+      bottomColumns: interactiveSlots ? (totalCount >= 4 ? 4 : 3) : cols,
+      isEnlargedLayout: totalCount >= 3,
+    };
+  }
+
+  const actualUnderCount = Math.min(desiredUnderCount, totalCount);
+  const splitPoint = totalCount - actualUnderCount;
+  const bottomIndices = Array.from({ length: splitPoint }, (_, i) => i);
+  const underUnavailableIndices = Array.from(
+    { length: actualUnderCount },
+    (_, i) => splitPoint + i
+  );
+  const rawBottomCols = bottomIndices.length;
+  const bottomColumns = (rawBottomCols >= 4 ? 4 : Math.min(3, Math.max(1, rawBottomCols || 1))) as 1 | 2 | 3 | 4 | 5;
+
+  return {
+    underUnavailableIndices,
+    bottomIndices,
+    bottomColumns,
+    isEnlargedLayout: true,
+  };
+}

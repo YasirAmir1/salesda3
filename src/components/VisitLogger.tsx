@@ -26,6 +26,13 @@ import { exportSingleVisitToExcel } from '../utils/exportHelpers';
 import { formatNumber, formatWeight } from '../utils/formatters';
 import { exportElementToA4Pdf } from '../utils/pdfExport';
 import { getVisitTotalPhotosCount } from '../utils/visitLogic';
+import { resolveCatalogProductMatch } from '../utils/fieldVisitLogic';
+import {
+  clearSingleVisitDraft,
+  formatAutoSaveTime,
+  loadSingleVisitDraft,
+  saveSingleVisitDraft,
+} from '../utils/autoSaveStorage';
 import { PrintableVisitReport } from './PrintableVisitReport';
 import { VisitPhotoCaptureBox } from './VisitPhotoCaptureBox';
 
@@ -131,6 +138,180 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
   const [isSavingVisit, setIsSavingVisit] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const pdfCaptureRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-save state
+  const [autoSavedTimestamp, setAutoSavedTimestamp] = useState<number | null>(null);
+  const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [isRestoredFromAutoSave, setIsRestoredFromAutoSave] = useState(false);
+  const hasCheckedAutoSaveRef = useRef(false);
+
+  // 1. Restore auto-saved single visit draft from localStorage on mount
+  useEffect(() => {
+    if (initialVisit || hasCheckedAutoSaveRef.current) return;
+    hasCheckedAutoSaveRef.current = true;
+    const saved = loadSingleVisitDraft(currentUser?.id);
+    if (
+      saved &&
+      (saved.customerName ||
+        saved.items?.length > 0 ||
+        saved.notes ||
+        saved.unavailableItems?.length > 0)
+    ) {
+      setCustomerName(saved.customerName || '');
+      setOwnerName(saved.ownerName || '');
+      setPhone(saved.phone || '');
+      if (saved.storeType) setStoreType(saved.storeType);
+      if (saved.province) setProvince(saved.province);
+      if (saved.date) setDate(saved.date);
+      setNotes(saved.notes || '');
+      if (Array.isArray(saved.items)) setItems(saved.items);
+      if (Array.isArray(saved.unavailableItems)) setUnavailableItems(saved.unavailableItems);
+      if (Array.isArray(saved.availablePhotos)) setAvailablePhotos(saved.availablePhotos);
+      if (Array.isArray(saved.unavailablePhotos)) setUnavailablePhotos(saved.unavailablePhotos);
+      if (Array.isArray(saved.visitPhotos)) setVisitPhotos(saved.visitPhotos);
+      setAutoSavedTimestamp(saved.lastSavedTimestamp);
+      setIsRestoredFromAutoSave(true);
+    }
+  }, [initialVisit, currentUser?.id]);
+
+  // 2. Real-time auto-save single visit inputs to localStorage on change
+  useEffect(() => {
+    if (initialVisit || !hasCheckedAutoSaveRef.current) return;
+    const hasAnyContent =
+      customerName.trim() ||
+      ownerName.trim() ||
+      phone.trim() ||
+      notes.trim() ||
+      items.length > 0 ||
+      unavailableItems.length > 0;
+    if (!hasAnyContent) return;
+
+    setIsAutoSaving(true);
+    const timer = window.setTimeout(() => {
+      saveSingleVisitDraft({
+        customerName,
+        ownerName,
+        phone,
+        storeType,
+        province,
+        date,
+        notes,
+        items,
+        unavailableItems,
+        availablePhotos,
+        unavailablePhotos,
+        visitPhotos,
+        lastSavedTimestamp: Date.now(),
+        userId: currentUser?.id,
+      });
+      setAutoSavedTimestamp(Date.now());
+      setIsAutoSaving(false);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    initialVisit,
+    customerName,
+    ownerName,
+    phone,
+    storeType,
+    province,
+    date,
+    notes,
+    items,
+    unavailableItems,
+    availablePhotos,
+    unavailablePhotos,
+    visitPhotos,
+    currentUser?.id,
+  ]);
+
+  // Auto-save state
+  const [autoSavedTimestamp, setAutoSavedTimestamp] = useState<number | null>(null);
+  const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [isRestoredFromAutoSave, setIsRestoredFromAutoSave] = useState(false);
+  const hasCheckedAutoSaveRef = useRef(false);
+
+  // 1. Restore auto-saved single visit draft from localStorage on mount
+  useEffect(() => {
+    if (initialVisit || hasCheckedAutoSaveRef.current) return;
+    hasCheckedAutoSaveRef.current = true;
+    const saved = loadSingleVisitDraft(currentUser?.id);
+    if (
+      saved &&
+      (saved.customerName ||
+        saved.items?.length > 0 ||
+        saved.notes ||
+        saved.unavailableItems?.length > 0)
+    ) {
+      setCustomerName(saved.customerName || '');
+      setOwnerName(saved.ownerName || '');
+      setPhone(saved.phone || '');
+      if (saved.storeType) setStoreType(saved.storeType);
+      if (saved.province) setProvince(saved.province);
+      if (saved.date) setDate(saved.date);
+      setNotes(saved.notes || '');
+      if (Array.isArray(saved.items)) setItems(saved.items);
+      if (Array.isArray(saved.unavailableItems)) setUnavailableItems(saved.unavailableItems);
+      if (Array.isArray(saved.availablePhotos)) setAvailablePhotos(saved.availablePhotos);
+      if (Array.isArray(saved.unavailablePhotos)) setUnavailablePhotos(saved.unavailablePhotos);
+      if (Array.isArray(saved.visitPhotos)) setVisitPhotos(saved.visitPhotos);
+      setAutoSavedTimestamp(saved.lastSavedTimestamp);
+      setIsRestoredFromAutoSave(true);
+    }
+  }, [initialVisit, currentUser?.id]);
+
+  // 2. Real-time auto-save single visit inputs to localStorage on change
+  useEffect(() => {
+    if (initialVisit || !hasCheckedAutoSaveRef.current) return;
+    const hasAnyContent =
+      customerName.trim() ||
+      ownerName.trim() ||
+      phone.trim() ||
+      notes.trim() ||
+      items.length > 0 ||
+      unavailableItems.length > 0;
+    if (!hasAnyContent) return;
+
+    setIsAutoSaving(true);
+    const timer = window.setTimeout(() => {
+      saveSingleVisitDraft({
+        customerName,
+        ownerName,
+        phone,
+        storeType,
+        province,
+        date,
+        notes,
+        items,
+        unavailableItems,
+        availablePhotos,
+        unavailablePhotos,
+        visitPhotos,
+        lastSavedTimestamp: Date.now(),
+        userId: currentUser?.id,
+      });
+      setAutoSavedTimestamp(Date.now());
+      setIsAutoSaving(false);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    initialVisit,
+    customerName,
+    ownerName,
+    phone,
+    storeType,
+    province,
+    date,
+    notes,
+    items,
+    unavailableItems,
+    availablePhotos,
+    unavailablePhotos,
+    visitPhotos,
+    currentUser?.id,
+  ]);
 
   const hasValidShopAndDate =
     customerName.trim().length > 0 &&
@@ -402,6 +583,9 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
         return;
       }
       setLastSavedVisit(updatedVisit);
+      clearSingleVisitDraft();
+      setAutoSavedTimestamp(null);
+      setIsRestoredFromAutoSave(false);
       onVisitSaved?.(updatedVisit);
     } else {
       const newVisit = await addVisit({
@@ -431,11 +615,17 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
       }
 
       setLastSavedVisit(newVisit);
+      clearSingleVisitDraft();
+      setAutoSavedTimestamp(null);
+      setIsRestoredFromAutoSave(false);
       onVisitSaved?.(newVisit);
     }
   };
 
   const handleStartNewVisit = () => {
+    clearSingleVisitDraft();
+    setAutoSavedTimestamp(null);
+    setIsRestoredFromAutoSave(false);
     setCustomerName('');
     setOwnerName('');
     setPhone('');
@@ -448,6 +638,10 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
     setVisitPhotos([]);
     setValidationError(null);
     setLastSavedVisit(null);
+  };
+
+  const handleDiscardSingleVisitDraft = () => {
+    handleStartNewVisit();
   };
 
   const previewWeightKg =
@@ -496,6 +690,30 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {/* Live Auto-save status badge */}
+          {!isEditing && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all tabular-nums bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+              {isAutoSaving ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                  <span className="text-amber-700 dark:text-amber-300 font-black">جاري الحفظ التلقائي...</span>
+                </>
+              ) : autoSavedTimestamp ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="text-emerald-800 dark:text-emerald-300 font-extrabold">
+                    {formatAutoSaveTime(autoSavedTimestamp)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>الحفظ التلقائي مفعّل</span>
+                </>
+              )}
+            </div>
+          )}
+
           <div className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
             <span className="text-slate-400 dark:text-slate-500">مدير المبيعات: </span>
             <span className="font-bold text-slate-800 dark:text-slate-200">{currentUser.name}</span>
@@ -505,6 +723,23 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
           </div>
         </div>
       </div>
+
+      {/* Restored draft notice if recovered from localStorage */}
+      {isRestoredFromAutoSave && !lastSavedVisit && (
+        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs animate-in fade-in">
+          <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200 font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>تم استعادة مدخلات الزيارة غير المحفوظة تلقائياً من جهازك، يمكنك متابعة الإدخال دون أي فقدان للبيانات!</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDiscardSingleVisitDraft}
+            className="px-3 py-1.5 text-xs font-black rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer self-start sm:self-auto shrink-0 transition-colors"
+          >
+            مسح والبدء بزيارة جديدة
+          </button>
+        </div>
+      )}
 
       {/* Main Form */}
       <form
@@ -763,14 +998,31 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
                 </label>
                 <input
                   type="text"
+                  list="visit-catalog-products-suggestions"
                   value={entryProductName}
                   onChange={(e) => {
-                    setEntryProductName(e.target.value);
+                    const val = e.target.value;
+                    setEntryProductName(val);
                     setItemEntryError(null);
+                    const matched = resolveCatalogProductMatch(val, products);
+                    if (matched) {
+                      setSelectedCatalogId(matched.id);
+                      setEntryCategory(matched.category);
+                      setEntryWeightValue(matched.unitWeightInput);
+                      setEntryWeightUnit(matched.weightUnit);
+                      setEntryUnitsPerCarton(matched.unitsPerCarton || 24);
+                    }
                   }}
                   placeholder="اختر من القائمة أعلاه أو اكتب اسم المنتج هنا..."
                   className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl sm:rounded-lg text-sm sm:text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-indigo-600 outline-none"
                 />
+                <datalist id="visit-catalog-products-suggestions">
+                  {products.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.category}
+                    </option>
+                  ))}
+                </datalist>
               </div>
 
               <div className="col-span-1 sm:col-span-2">

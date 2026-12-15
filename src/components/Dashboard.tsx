@@ -19,6 +19,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { CustomerGrade, Province, StoreType } from '../types';
 import { formatNumber, formatWeight } from '../utils/formatters';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface Props {
   onOpenNewVisit?: () => void;
@@ -950,6 +951,9 @@ export const Dashboard: React.FC<Props> = () => {
           </div>
         </section>
       )}
+
+      {/* Mobile App (PWA) Installation Button at the bottom of Dashboard */}
+      <PWAInstallButton />
     </div>
   );
 };

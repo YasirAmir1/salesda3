@@ -687,9 +687,8 @@ export function buildFieldVisitMatrixWorkbook(report: FieldVisitReport): XLSX.Wo
         [],
         ['اسم المحل / الزبون', store.storeName, 'تاريخ الزيارة', resolved.visitDate],
         ['نوع المحل', resolved.storeType, 'المحافظة', report.province],
-        ['صاحب المحل / المسؤول', resolved.ownerName || '-', 'رقم الهاتف', resolved.phone || '-'],
         ['مدير المبيعات', report.authorName, 'المسار / المنطقة', report.routeName || '-'],
-        ['ملاحظة المحل', store.note.trim() || '-', 'تقرير الجولة', report.title || '-'],
+        ['تقرير الجولة', report.title || '-', '', ''],
         [],
       ];
       const sMerges: XLSX.Range[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];

@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowLeft,
   Building2,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
@@ -11,17 +10,14 @@ import {
   Eye,
   FileText,
   FolderOpen,
-  Lightbulb,
-  MapPin,
   Pencil,
   Plus,
   Printer,
-  RotateCcw,
   Save,
-  ShieldAlert,
   Store,
   Trash2,
   X,
+  AlertTriangle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type {
@@ -34,28 +30,38 @@ import type {
   StoreType,
 } from '../types';
 import {
+  buildAllToursManagerReports,
   canDeleteFieldReport,
-  computeFieldVisitKPIs,
   createDefaultMatrixRows,
   createEmptyStoreColumn,
   cycleMatrixCellStatus,
+  extractManagerFilterOptions,
+  filterReportsBySelectedStores,
+  formatFieldReportBadgeTitle,
+  getFieldReportManagerKey,
   getMatrixCellKey,
+  getTourStoreCompositeKey,
 } from '../utils/fieldVisitLogic';
-import { formatNumber, formatWeight, getTodayLocalYYYYMMDD } from '../utils/formatters';
+import { formatNumber, getTodayLocalYYYYMMDD } from '../utils/formatters';
 import { resizeImageFileToDataUrl } from '../utils/imageResize';
 import { exportElementToA4Pdf } from '../utils/pdfExport';
+import {
+  clearFieldReportDraft,
+  formatAutoSaveTime,
+  loadFieldReportDraft,
+  saveFieldReportDraft,
+} from '../utils/autoSaveStorage';
 import { FieldVisitStoreEditor } from './FieldVisitStoreEditor';
 import { PrintableFieldVisitReport } from './PrintableFieldVisitReport';
 
-const PROVINCES: Province[] = ['تكريت', 'الأنبار', 'ديالى'];
-
 function createEmptyReportDraft(
   province: Province,
-  authorName: string
+  authorName: string,
+  reportNumber = 1
 ): Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'> {
   const today = getTodayLocalYYYYMMDD();
   return {
-    title: `تقرير الجولة الميدانية — محافظة ${province}`,
+    title: formatFieldReportBadgeTitle(reportNumber, province, today),
     province,
     routeName: '',
     date: today,
@@ -97,32 +103,16 @@ export const FieldVisitReportPage: React.FC = () => {
     createEmptyReportDraft(defaultProvince, currentUser?.name || 'مدير المبيعات')
   );
 
-  // Tab navigation: Tab 1 = overall tour report for manager, Tab 2 = per-store individual reports
-  const [reportMainTab, setReportMainTab] = useState<'overall' | 'stores'>('overall');
-  const [mobileAxisTab, setMobileAxisTab] = useState<
-    'activities' | 'threats' | 'recommendations'
-  >('activities');
-
-  // Narrative inputs for overall tour report (Manager Strategic Overview)
-  const [newOverallActivity, setNewOverallActivity] = useState('');
-  const [newOverallThreat, setNewOverallThreat] = useState('');
-  const [newOverallRecommendation, setNewOverallRecommendation] = useState('');
-
   // Inputs for adding a new store to the report
   const [newStoreName, setNewStoreName] = useState('');
   const [newStoreType, setNewStoreType] = useState<StoreType>('مفرد');
   const [newStoreVisitDate, setNewStoreVisitDate] = useState('');
-  const [newStoreOrder, setNewStoreOrder] = useState(true);
-  const [newStoreReactivated, setNewStoreReactivated] = useState(false);
-  const [newStoreIssue, setNewStoreIssue] = useState(false);
   const [activeStoreId, setActiveStoreId] = useState<string>('');
   const [isStoreBoxOpen, setIsStoreBoxOpen] = useState<boolean>(true);
   const [isEditingStore, setIsEditingStore] = useState<boolean>(false);
-  const [isEditingOverall, setIsEditingOverall] = useState<boolean>(false);
   const [showAddStoreForm, setShowAddStoreForm] = useState<boolean>(false);
   const [confirmDeleteStore, setConfirmDeleteStore] =
     useState<FieldVisitStoreColumn | null>(null);
-  const [confirmClearDraft, setConfirmClearDraft] = useState<boolean>(false);
 
   // UI feedback & modals
   const [isSaving, setIsSaving] = useState(false);
@@ -130,8 +120,11 @@ export const FieldVisitReportPage: React.FC = () => {
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [isSelectStoresModalOpen, setIsSelectStoresModalOpen] = useState(false);
+  const [selectedStoreKeys, setSelectedStoreKeys] = useState<Set<string>>(() => new Set());
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewScope, setPreviewScope] = useState<'all' | 'current'>('all');
+  const [previewScope, setPreviewScope] = useState<'all' | 'current' | 'all_tours'>('all');
+  const [allToursManagerFilter, setAllToursManagerFilter] = useState<string>('__all__');
   const [printOrientation, setPrintOrientation] = useState<'portrait' | 'landscape'>(
     'portrait'
   );
@@ -139,8 +132,14 @@ export const FieldVisitReportPage: React.FC = () => {
   const [confirmDeleteReport, setConfirmDeleteReport] =
     useState<FieldVisitReport | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [selectedManagerKey, setSelectedManagerKey] = useState<string>('__all__');
+  const [autoSavedTimestamp, setAutoSavedTimestamp] = useState<number | null>(null);
+  const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [isRestoredFromAutoSave, setIsRestoredFromAutoSave] = useState(false);
 
   const previewCaptureRef = useRef<HTMLDivElement | null>(null);
+  const addStoreBoxRef = useRef<HTMLDivElement | null>(null);
+  const newStoreNameInputRef = useRef<HTMLInputElement | null>(null);
   const hasAutoLoadedInitialRef = useRef(false);
 
   const cloneReportToDraft = (
@@ -184,28 +183,78 @@ export const FieldVisitReportPage: React.FC = () => {
     photos: source.photos.map((p) => ({ ...p })),
   });
 
-  // Load most recent scoped report automatically on initial visit if available
+  // 1. Restore auto-saved draft from localStorage on initial load if available
   useEffect(() => {
     if (hasAutoLoadedInitialRef.current) return;
+    hasAutoLoadedInitialRef.current = true;
+
+    // Check if user has an in-progress local draft saved
+    const saved = loadFieldReportDraft(currentUser?.id);
+    if (saved && saved.draft && Array.isArray(saved.draft.stores)) {
+      setDraft(saved.draft);
+      setSelectedReportId(saved.selectedReportId);
+      if (saved.activeStoreId && saved.draft.stores.some((s) => s.id === saved.activeStoreId)) {
+        setActiveStoreId(saved.activeStoreId);
+      } else if (saved.draft.stores.length > 0) {
+        setActiveStoreId(saved.draft.stores[0].id);
+      }
+      setAutoSavedTimestamp(saved.lastSavedTimestamp);
+      setIsRestoredFromAutoSave(true);
+      return;
+    }
+
+    // Otherwise load most recent saved report or start clean
     if (scopedFieldReports.length > 0) {
       const first = scopedFieldReports[0];
-      hasAutoLoadedInitialRef.current = true;
       setSelectedReportId(first.id);
       setDraft(cloneReportToDraft(first));
-      setIsEditingOverall(false);
       if (first.stores.length > 0) {
         setActiveStoreId(first.stores[0].id);
       }
     } else if (currentUser) {
-      hasAutoLoadedInitialRef.current = true;
-      setDraft(createEmptyReportDraft(defaultProvince, currentUser.name));
-      setIsEditingOverall(true);
+      setDraft(
+        createEmptyReportDraft(
+          defaultProvince,
+          currentUser.name,
+          scopedFieldReports.length + 1
+        )
+      );
     }
   }, [scopedFieldReports, currentUser, defaultProvince]);
+
+  // 2. Real-time auto-save to localStorage on every draft change
+  useEffect(() => {
+    if (!hasAutoLoadedInitialRef.current) return;
+    setIsAutoSaving(true);
+    const timer = window.setTimeout(() => {
+      saveFieldReportDraft({
+        draft,
+        selectedReportId,
+        activeStoreId,
+        lastSavedTimestamp: Date.now(),
+        userId: currentUser?.id,
+      });
+      setAutoSavedTimestamp(Date.now());
+      setIsAutoSaving(false);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [draft, selectedReportId, activeStoreId, currentUser?.id]);
 
   const activeSavedReport = useMemo(
     () => scopedFieldReports.find((r) => r.id === selectedReportId) || null,
     [scopedFieldReports, selectedReportId]
+  );
+
+  const activeReportNumber = useMemo(() => {
+    if (!selectedReportId) return scopedFieldReports.length + 1;
+    const idx = scopedFieldReports.findIndex((r) => r.id === selectedReportId);
+    return idx >= 0 ? idx + 1 : scopedFieldReports.length + 1;
+  }, [scopedFieldReports, selectedReportId]);
+
+  const activeFormattedTitle = useMemo(
+    () => formatFieldReportBadgeTitle(activeReportNumber, draft.province, draft.date),
+    [activeReportNumber, draft.province, draft.date]
   );
 
   // Keep active store selector synced with available stores
@@ -220,18 +269,6 @@ export const FieldVisitReportPage: React.FC = () => {
   const activeStore = useMemo(
     () => draft.stores.find((s) => s.id === activeStoreId) || draft.stores[0] || null,
     [draft.stores, activeStoreId]
-  );
-
-  const kpis = useMemo(() => computeFieldVisitKPIs(draft), [draft]);
-
-  const totalAvailableItemsAcrossStores = useMemo(
-    () => draft.stores.reduce((s, st) => s + (st.availableItems?.length || 0), 0),
-    [draft.stores]
-  );
-
-  const totalUnavailableItemsAcrossStores = useMemo(
-    () => draft.stores.reduce((s, st) => s + (st.unavailableItems?.length || 0), 0),
-    [draft.stores]
   );
 
   const knownCustomersForProvince = useMemo(() => {
@@ -263,6 +300,81 @@ export const FieldVisitReportPage: React.FC = () => {
     return previewReportObject;
   }, [previewReportObject, previewScope, activeStore]);
 
+  const allMergedManagerReports = useMemo(
+    () =>
+      buildAllToursManagerReports({
+        savedReports: scopedFieldReports,
+        currentDraft: draft,
+        selectedReportId,
+        currentUser,
+      }),
+    [scopedFieldReports, draft, selectedReportId, currentUser]
+  );
+
+  const allToursManagerOptions = useMemo(
+    () => extractManagerFilterOptions(allMergedManagerReports),
+    [allMergedManagerReports]
+  );
+
+  const allToursFilteredReports = useMemo(
+    () =>
+      buildAllToursManagerReports({
+        savedReports: scopedFieldReports,
+        currentDraft: draft,
+        selectedReportId,
+        currentUser,
+        managerFilter: allToursManagerFilter,
+      }),
+    [scopedFieldReports, draft, selectedReportId, currentUser, allToursManagerFilter]
+  );
+
+  const allToursTotalVisitsCount = useMemo(
+    () => allMergedManagerReports.reduce((sum, rep) => sum + (rep.stores?.length || 0), 0),
+    [allMergedManagerReports]
+  );
+
+  const allToursFilteredVisitsCount = useMemo(
+    () => allToursFilteredReports.reduce((sum, rep) => sum + (rep.stores?.length || 0), 0),
+    [allToursFilteredReports]
+  );
+
+  const allChecklistStoreKeys = useMemo(() => {
+    const keys: string[] = [];
+    allToursFilteredReports.forEach((rep) => {
+      (rep.stores || []).forEach((st) => {
+        keys.push(getTourStoreCompositeKey(rep.id, st.id));
+      });
+    });
+    return keys;
+  }, [allToursFilteredReports]);
+
+  const selectedAllToursReports = useMemo(
+    () => filterReportsBySelectedStores(allToursFilteredReports, selectedStoreKeys),
+    [allToursFilteredReports, selectedStoreKeys]
+  );
+
+  const selectedAllToursVisitsCount = useMemo(
+    () => selectedAllToursReports.reduce((sum, rep) => sum + (rep.stores?.length || 0), 0),
+    [selectedAllToursReports]
+  );
+
+  const toggleChecklistStoreKey = (key: string) => {
+    setSelectedStoreKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleSelectAllChecklistStores = () => {
+    setSelectedStoreKeys(new Set(allChecklistStoreKeys));
+  };
+
+  const handleClearChecklistStores = () => {
+    setSelectedStoreKeys(new Set());
+  };
+
   const showStatus = (type: 'success' | 'error', text: string) => {
     setStatusMessage({ type, text });
     window.setTimeout(() => {
@@ -278,20 +390,59 @@ export const FieldVisitReportPage: React.FC = () => {
     setActiveStoreId(target.stores[0]?.id || '');
     setIsStoreBoxOpen(true);
     setIsEditingStore(false);
-    setIsEditingOverall(false);
     setStatusMessage(null);
   };
 
   const handleStartNewReport = () => {
+    clearFieldReportDraft();
+    setAutoSavedTimestamp(null);
+    setIsRestoredFromAutoSave(false);
     setSelectedReportId(null);
     setDraft(
-      createEmptyReportDraft(defaultProvince, currentUser?.name || 'مدير المبيعات')
+      createEmptyReportDraft(
+        defaultProvince,
+        currentUser?.name || 'مدير المبيعات',
+        scopedFieldReports.length + 1
+      )
     );
     setActiveStoreId('');
     setIsStoreBoxOpen(true);
     setIsEditingStore(false);
-    setIsEditingOverall(true);
+    setShowAddStoreForm(true);
     setStatusMessage(null);
+  };
+
+  const handleDiscardRestoredDraft = () => {
+    clearFieldReportDraft();
+    setIsRestoredFromAutoSave(false);
+    setAutoSavedTimestamp(null);
+    if (scopedFieldReports.length > 0) {
+      const first = scopedFieldReports[0];
+      setSelectedReportId(first.id);
+      setDraft(cloneReportToDraft(first));
+      if (first.stores.length > 0) {
+        setActiveStoreId(first.stores[0].id);
+      }
+    } else {
+      setDraft(
+        createEmptyReportDraft(
+          defaultProvince,
+          currentUser?.name || 'مدير المبيعات',
+          scopedFieldReports.length + 1
+        )
+      );
+      setActiveStoreId('');
+    }
+    showStatus('success', 'تم مسح المسودة المؤقتة واستعادة الحالة الأصلية');
+  };
+
+  const handleOpenAddStoreAction = () => {
+    setIsStoreBoxOpen(true);
+    setShowAddStoreForm(true);
+    window.setTimeout(() => {
+      addStoreBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      newStoreNameInputRef.current?.focus();
+    }, 80);
   };
 
   const handleSave = async () => {
@@ -314,8 +465,11 @@ export const FieldVisitReportPage: React.FC = () => {
       return;
     }
 
+    clearFieldReportDraft();
+    setAutoSavedTimestamp(null);
+    setIsRestoredFromAutoSave(false);
     setSelectedReportId(res.report.id);
-    showStatus('success', 'تم حفظ تقرير الزيارة الميداني بنجاح');
+    showStatus('success', 'تم حفظ تقرير الزيارة الميداني بنجاح في السجل السحابي');
     handleStartNewReport();
   };
 
@@ -343,75 +497,6 @@ export const FieldVisitReportPage: React.FC = () => {
     showStatus('success', 'تم حذف التقرير الميداني');
   };
 
-  const handleClearFieldTourConfirmed = async () => {
-    if (activeSavedReport) {
-      if (!currentUser || !canDeleteFieldReport(activeSavedReport, currentUser)) {
-        setConfirmClearDraft(false);
-        showStatus('error', 'لا تملك صلاحية مسح هذا التقرير المحفوظ من السجل');
-        return;
-      }
-      setIsDeleting(true);
-      const res = await deleteFieldReport(activeSavedReport.id);
-      setIsDeleting(false);
-      if (!res.ok) {
-        setConfirmClearDraft(false);
-        showStatus('error', res.error || 'تعذر مسح تقرير الجولة الميدانية من سجل التقارير');
-        return;
-      }
-      setConfirmClearDraft(false);
-      handleStartNewReport();
-      showStatus('success', 'تم مسح تقرير الجولة الميدانية وحذفه من سجل التقارير المحفوظة');
-      return;
-    }
-
-    setConfirmClearDraft(false);
-    handleStartNewReport();
-    showStatus('success', 'تم مسح مسودة تقرير الجولة الميدانية والبدء بتقرير جديد');
-  };
-
-  // Overall tour narrative bullet management (Manager Overview)
-  const handleAddOverallActivity = (preset?: string) => {
-    const text = (preset ?? newOverallActivity).trim();
-    if (!text) return;
-    setDraft((p) => ({ ...p, activities: [...p.activities, text] }));
-    setNewOverallActivity('');
-  };
-
-  const handleRemoveOverallActivity = (idx: number) => {
-    setDraft((p) => ({
-      ...p,
-      activities: p.activities.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddOverallThreat = (preset?: string) => {
-    const text = (preset ?? newOverallThreat).trim();
-    if (!text) return;
-    setDraft((p) => ({ ...p, threats: [...p.threats, text] }));
-    setNewOverallThreat('');
-  };
-
-  const handleRemoveOverallThreat = (idx: number) => {
-    setDraft((p) => ({
-      ...p,
-      threats: p.threats.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddOverallRecommendation = (preset?: string) => {
-    const text = (preset ?? newOverallRecommendation).trim();
-    if (!text) return;
-    setDraft((p) => ({ ...p, recommendations: [...p.recommendations, text] }));
-    setNewOverallRecommendation('');
-  };
-
-  const handleRemoveOverallRecommendation = (idx: number) => {
-    setDraft((p) => ({
-      ...p,
-      recommendations: p.recommendations.filter((_, i) => i !== idx),
-    }));
-  };
-
   // Store & product handlers
   const handleAddStore = () => {
     const trimmed = newStoreName.trim();
@@ -420,9 +505,9 @@ export const FieldVisitReportPage: React.FC = () => {
       return;
     }
     const newCol = createEmptyStoreColumn(trimmed, newStoreVisitDate || draft.date, {
-      hasOrderOrInvoice: newStoreOrder,
-      isReactivated: newStoreReactivated,
-      hasReturnsOrCompetition: newStoreIssue,
+      hasOrderOrInvoice: false,
+      isReactivated: false,
+      hasReturnsOrCompetition: false,
       storeType: newStoreType,
     });
     setDraft((prev) => ({
@@ -436,9 +521,6 @@ export const FieldVisitReportPage: React.FC = () => {
     setNewStoreName('');
     setNewStoreVisitDate('');
     setNewStoreType('مفرد');
-    setNewStoreOrder(true);
-    setNewStoreReactivated(false);
-    setNewStoreIssue(false);
   };
 
   const handleRemoveStore = (storeId: string) => {
@@ -547,7 +629,18 @@ export const FieldVisitReportPage: React.FC = () => {
     const selected = Array.from(files || []);
     if (selected.length === 0) return;
     try {
-      const targetStore = draft.stores.find((s) => s.id === storeId);
+      let targetStore = draft.stores.find((s) => s.id === storeId);
+      let targetReportId: string | null = null;
+      if (!targetStore) {
+        for (const rep of scopedFieldReports) {
+          const match = rep.stores.find((s) => s.id === storeId);
+          if (match) {
+            targetStore = match;
+            targetReportId = rep.id;
+            break;
+          }
+        }
+      }
       const currentPhotos = Array.isArray(targetStore?.photos)
         ? targetStore.photos.slice(0, 5)
         : [];
@@ -575,7 +668,21 @@ export const FieldVisitReportPage: React.FC = () => {
           });
         }
       }
-      handleUpdateStore(storeId, { photos: nextPhotos.slice(0, 5) });
+      const updatedPhotos = nextPhotos.slice(0, 5);
+      if (targetReportId) {
+        const targetRep = scopedFieldReports.find((r) => r.id === targetReportId);
+        if (targetRep) {
+          const updatedReport: FieldVisitReport = {
+            ...targetRep,
+            stores: targetRep.stores.map((s) =>
+              s.id === storeId ? { ...s, photos: updatedPhotos } : s
+            ),
+          };
+          await saveFieldReport(updatedReport, targetReportId);
+        }
+      } else {
+        handleUpdateStore(storeId, { photos: updatedPhotos });
+      }
       showStatus('success', 'تمت إضافة صورة زيارة المحل بنجاح');
     } catch {
       showStatus('error', 'تعذر تحميل الصورة، تأكد من أن الملف صورة صالحة');
@@ -583,129 +690,245 @@ export const FieldVisitReportPage: React.FC = () => {
   };
 
   const handleRemoveStorePhotoFromPreview = (storeId: string, photoId: string) => {
-    const targetStore = draft.stores.find((s) => s.id === storeId);
+    let targetStore = draft.stores.find((s) => s.id === storeId);
+    let targetReportId: string | null = null;
+    if (!targetStore) {
+      for (const rep of scopedFieldReports) {
+        const match = rep.stores.find((s) => s.id === storeId);
+        if (match) {
+          targetStore = match;
+          targetReportId = rep.id;
+          break;
+        }
+      }
+    }
     const currentPhotos = Array.isArray(targetStore?.photos) ? targetStore.photos : [];
-    handleUpdateStore(storeId, {
-      photos: currentPhotos.filter((p) => p.id !== photoId),
-    });
+    const updatedPhotos = currentPhotos.filter((p) => p.id !== photoId);
+    if (targetReportId) {
+      const targetRep = scopedFieldReports.find((r) => r.id === targetReportId);
+      if (targetRep) {
+        const updatedReport: FieldVisitReport = {
+          ...targetRep,
+          stores: targetRep.stores.map((s) =>
+            s.id === storeId ? { ...s, photos: updatedPhotos } : s
+          ),
+        };
+        void saveFieldReport(updatedReport, targetReportId);
+      }
+    } else {
+      handleUpdateStore(storeId, {
+        photos: updatedPhotos,
+      });
+    }
   };
-
-  const isProvinceLocked =
-    currentUser?.role === 'sales_manager' && currentUser.province !== 'all';
 
   return (
     <>
       <div className="no-print space-y-3.5 sm:space-y-5 overflow-x-clip" dir="rtl">
         {/* Top Workspace Header & Saved Reports Switcher */}
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-indigo-800 dark:text-indigo-300">
-              <ClipboardCheck className="w-4 h-4 shrink-0" />
-              <span>التوثيق الميداني لمدراء المبيعات</span>
-              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">·</span>
-              <span className="text-slate-600 dark:text-slate-400 font-bold tabular-nums">
-                {selectedReportId ? 'تقرير محفوظ' : 'مسودة جديدة'} · {draft.province} ·{' '}
-                {draft.date}
-              </span>
-            </div>
-            <h1 className="text-lg sm:text-2xl font-black text-slate-950 dark:text-slate-100 truncate">
-              تقرير زيارة مدير المبيعات الميداني
-            </h1>
-          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-indigo-800 dark:text-indigo-300">
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
+                <span>التوثيق الميداني لمدراء المبيعات</span>
+                <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">·</span>
+                <span className="text-slate-600 dark:text-slate-400 font-bold tabular-nums">
+                  {activeFormattedTitle}
+                </span>
 
-          {/* Saved Reports Switcher */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-              <span className="flex items-center gap-1.5">
-                <FolderOpen className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />
-                <span>سجل التقارير المحفوظة ({formatNumber(scopedFieldReports.length, 0)})</span>
-              </span>
-              {activeSavedReport &&
-                currentUser &&
-                canDeleteFieldReport(activeSavedReport, currentUser) && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteReport(activeSavedReport)}
-                    className="min-h-[34px] px-2.5 py-1 text-[11px] font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/70 border border-rose-200 dark:border-rose-800 rounded-lg flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>حذف التقرير المفتوح</span>
-                  </button>
-                )}
+                {/* Real-time LocalStorage Auto-Save Indicator Badge */}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-all tabular-nums bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                  {isAutoSaving ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                      <span className="text-amber-700 dark:text-amber-300 font-black">جاري الحفظ التلقائي...</span>
+                    </>
+                  ) : autoSavedTimestamp ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="text-emerald-800 dark:text-emerald-300 font-extrabold">
+                        {formatAutoSaveTime(autoSavedTimestamp)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>الحفظ التلقائي مفعّل</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <h1 className="text-lg sm:text-2xl font-black text-slate-950 dark:text-slate-100 truncate">
+                تقرير زيارة مدير المبيعات الميداني
+              </h1>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full sm:flex-wrap">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleStartNewReport}
-                className={`shrink-0 min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  selectedReportId === null
-                    ? 'bg-indigo-700 text-white border-indigo-700'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
+                onClick={() => {
+                  setAllToursManagerFilter('__all__');
+                  setSelectedStoreKeys(new Set());
+                  setIsSelectStoresModalOpen(true);
+                }}
+                data-testid="top-all-manager-preview-btn"
+                className="min-h-[48px] px-4 py-3 text-sm font-black bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 tabular-nums"
               >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>مسودة جديدة</span>
+                <Eye className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                <span>معاينة التقرير</span>
+                <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-emerald-900/70 text-emerald-50 whitespace-nowrap">
+                  {formatNumber(allToursTotalVisitsCount, 0)} محل
+                </span>
               </button>
 
-              {scopedFieldReports.map((rep) => {
-                const isSelected = selectedReportId === rep.id;
-                const canDeleteThis =
-                  currentUser && canDeleteFieldReport(rep, currentUser);
+              <button
+                type="button"
+                onClick={handleOpenAddStoreAction}
+                data-testid="top-add-store-btn"
+                className="min-h-[48px] px-5 py-3 text-sm sm:text-base font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
+                <Plus className="w-5 h-5 shrink-0" />
+                <span>اضافة محل جديد للتقرير</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Restored Auto-Save Draft Banner */}
+          {isRestoredFromAutoSave && (
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in">
+              <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200 font-bold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>تم استعادة مدخلاتك غير المحفوظة تلقائياً من جهازك، بياناتك محفوظة بالكامل ولم تفقد أي مدخلات!</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDiscardRestoredDraft}
+                className="px-3 py-1.5 text-xs font-black rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer self-start sm:self-auto shrink-0 transition-colors"
+              >
+                مسح المسودة والبدء من جديد
+              </button>
+            </div>
+          )}
+
+          {/* Manager Cards & Store Selector in place of Saved Reports Switcher */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-indigo-700 dark:text-indigo-400 shrink-0" />
+                <span className="font-black text-slate-900 dark:text-slate-100">اختر المدير لعرض محلات التقارير الميدانية</span>
+              </span>
+            </div>
+
+            {/* Unified Cards Grid: "الكل" card + Manager Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {/* "الكل" Card */}
+              <button
+                type="button"
+                onClick={() => setSelectedManagerKey('__all__')}
+                className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                  selectedManagerKey === '__all__'
+                    ? 'bg-indigo-700 text-white border-indigo-700 shadow-md ring-2 ring-indigo-500/20'
+                    : 'bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                <div className="text-xs font-black truncate">الكل (كافة التقارير)</div>
+                <div className="flex items-center justify-between text-[11px] opacity-90 font-bold tabular-nums">
+                  <span>{formatNumber(scopedFieldReports.length, 0)} تقارير</span>
+                  <span>{formatNumber(scopedFieldReports.reduce((s, r) => s + (r.stores?.length || 0), 0), 0)} محل</span>
+                </div>
+              </button>
+
+              {/* Manager Cards */}
+              {allToursManagerOptions.map((mgr) => {
+                const isSelected = selectedManagerKey === mgr.key;
                 return (
-                  <div
-                    key={rep.id}
-                    className={`shrink-0 inline-flex items-center rounded-xl border text-xs font-bold overflow-hidden ${
-                      isSelected ? 'border-indigo-700 dark:border-indigo-500' : 'border-slate-300 dark:border-slate-700'
+                  <button
+                    key={mgr.key}
+                    type="button"
+                    onClick={() => setSelectedManagerKey(isSelected ? '__all__' : mgr.key)}
+                    className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                      isSelected
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-md ring-2 ring-indigo-500/20'
+                        : 'bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleLoadSavedReport(rep.id)}
-                      className={`min-h-[40px] px-3 py-1.5 cursor-pointer flex items-center gap-1.5 tabular-nums transition-colors ${
-                        isSelected
-                          ? 'bg-indigo-700 text-white'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <span className="opacity-85 text-[11px]">{rep.date}</span>
-                      <span>·</span>
-                      <span className="font-black">{rep.province}</span>
-                      <span>·</span>
-                      <span className="truncate max-w-[130px] sm:max-w-[210px]">
-                        {rep.title}
-                      </span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-md font-black ${
-                          isSelected
-                            ? 'bg-indigo-800 text-indigo-100'
-                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {formatNumber(rep.stores.length, 0)} محل
-                      </span>
-                    </button>
-                    {canDeleteThis && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteReport(rep);
-                        }}
-                        title="حذف التقرير"
-                        aria-label={`حذف التقرير ${rep.title}`}
-                        className={`min-h-[40px] px-2.5 flex items-center justify-center cursor-pointer transition-colors border-r ${
-                          isSelected
-                            ? 'bg-indigo-800 hover:bg-rose-700 text-rose-200 hover:text-white border-indigo-600'
-                            : 'bg-slate-100 dark:bg-slate-800 hover:bg-rose-700 text-rose-600 dark:text-rose-400 hover:text-white border-slate-300 dark:border-slate-700'
-                        }`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+                    <div className="text-xs font-black truncate">{mgr.authorName}</div>
+                    <div className="flex items-center justify-between text-[11px] opacity-90 font-bold tabular-nums">
+                      <span>{formatNumber(mgr.toursCount, 0)} تقارير</span>
+                      <span>{formatNumber(mgr.storesCount, 0)} محل</span>
+                    </div>
+                  </button>
                 );
               })}
+            </div>
+
+            {/* Store Names under selected manager (or all stores if '__all__') */}
+            <div className="p-3.5 bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/80 rounded-2xl space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
+                  <Store className="w-4 h-4 text-indigo-700 dark:text-indigo-400 shrink-0" />
+                  <span>
+                    {selectedManagerKey === '__all__'
+                      ? 'جميع المحلات المزورة في كافة التقارير:'
+                      : `المحلات المزورة في تقارير المدير (${allToursManagerOptions.find((m) => m.key === selectedManagerKey)?.authorName || ''}):`}
+                  </span>
+                </div>
+                {selectedManagerKey !== '__all__' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllToursManagerFilter(selectedManagerKey);
+                      const matchingReports = scopedFieldReports.filter(
+                        (rep) => getFieldReportManagerKey(rep) === selectedManagerKey
+                      );
+                      setSelectedStoreKeys(
+                        new Set(
+                          matchingReports.flatMap((rep) =>
+                            (rep.stores || []).map((store) => getTourStoreCompositeKey(rep.id, store.id))
+                          )
+                        )
+                      );
+                      setIsSelectStoresModalOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <span>عرض التقرير الكلي للمدير (PDF)</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {(selectedManagerKey === '__all__'
+                  ? scopedFieldReports.flatMap((rep) => (rep.stores || []).map((store) => ({ rep, store })))
+                  : scopedFieldReports
+                      .filter((rep) => getFieldReportManagerKey(rep) === selectedManagerKey)
+                      .flatMap((rep) => (rep.stores || []).map((store) => ({ rep, store })))
+                ).map(({ rep, store }) => {
+                  const isCurrentStore = activeStore?.id === store.id;
+                  return (
+                    <button
+                      key={`${rep.id}-${store.id}`}
+                      type="button"
+                      onClick={() => {
+                        handleLoadSavedReport(rep.id);
+                        setActiveStoreId(store.id);
+                      }}
+                      className={`px-3 py-2 rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center gap-2 tabular-nums ${
+                        isCurrentStore
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-md ring-2 ring-slate-500/20'
+                          : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:bg-indigo-100 dark:hover:bg-indigo-900'
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5 text-indigo-700 dark:text-indigo-400 shrink-0" />
+                      <span>{store.storeName}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold">
+                        {rep.province}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -727,925 +950,8 @@ export const FieldVisitReportPage: React.FC = () => {
           )}
         </section>
 
-        {/* 2-Tab Navigation Bar */}
-        <div
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 grid grid-cols-2 gap-2"
-          role="tablist"
-          aria-label="أقسام التقرير الميداني"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={reportMainTab === 'overall'}
-            onClick={() => setReportMainTab('overall')}
-            className={`min-h-[52px] py-2 px-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              reportMainTab === 'overall'
-                ? 'bg-indigo-700 text-white'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
-            }`}
-          >
-            <Building2 className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-            <div className="flex flex-col sm:flex-row items-center sm:gap-1.5 leading-tight">
-              <span>التقرير الكلي للجولة للمدير</span>
-              <span
-                className={`text-[10px] sm:text-[11px] font-semibold hidden md:inline ${
-                  reportMainTab === 'overall' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                · بيانات الجولة والمحاور والكشف
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={reportMainTab === 'stores'}
-            onClick={() => setReportMainTab('stores')}
-            className={`min-h-[52px] py-2 px-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              reportMainTab === 'stores'
-                ? 'bg-indigo-700 text-white'
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
-            }`}
-          >
-            <Store className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-            <div className="flex items-center gap-1.5 leading-tight">
-              <span>تقرير كل محل</span>
-              <span
-                className={`text-[11px] font-black px-2 py-0.5 rounded-lg tabular-nums whitespace-nowrap shrink-0 ${
-                  reportMainTab === 'stores'
-                    ? 'bg-indigo-800 text-white'
-                    : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
-                }`}
-              >
-                {formatNumber(draft.stores.length, 0)} محل
-              </span>
-            </div>
-          </button>
-        </div>
-
-        {/* ======================================================== */}
-        {/* TAB 1: التقرير الكلي للجولة للمدير                       */}
-        {/* ======================================================== */}
-        {reportMainTab === 'overall' && (
-          <div className="space-y-4">
-            {/* Top Bar of Tab 1 with Edit, Preview & Clear Tour Report Buttons */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-slate-100 truncate">
-                  {draft.title || 'التقرير الكلي للجولة الميدانية'}
-                </div>
-                <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
-                  محافظة {draft.province} · {draft.date} · {formatNumber(draft.stores.length, 0)}{' '}
-                  محل
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingOverall((prev) => !prev)}
-                  className={`min-h-[42px] px-3 sm:px-3.5 py-2 text-xs font-black rounded-xl border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
-                    isEditingOverall
-                      ? 'bg-amber-600 text-white border-amber-700 hover:bg-amber-700'
-                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700'
-                  }`}
-                >
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isEditingOverall ? 'عرض التقرير' : 'تعديل'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewScope('all');
-                    setIsPreviewOpen(true);
-                  }}
-                  className="min-h-[42px] px-3 sm:px-4 py-2 text-xs font-black bg-indigo-700 hover:bg-indigo-800 text-white border border-indigo-700 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <Eye className="w-3.5 h-3.5 shrink-0" />
-                  <span>معاينة التقرير</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearDraft(true)}
-                  className="col-span-2 sm:col-auto min-h-[42px] px-3 sm:px-3.5 py-2 text-xs font-black bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-600 text-rose-800 dark:text-rose-200 hover:text-white border border-rose-200 dark:border-rose-800 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  <span>مسح تقرير الجولة الميدانية</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Section 1: Tour Header & Route Info (Logical Starting Point) */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
-              <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                  <MapPin className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
-                    1. بيانات رأس التقرير والمسار الميداني للجولة
-                  </h2>
-                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    البيانات التعريفية للجولة الميدانية والقطاع وتاريخ التنفيذ
-                  </p>
-                </div>
-              </div>
-
-              {isEditingOverall ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      عنوان التقرير
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.title}
-                      onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
-                      placeholder="مثال: تقرير الجولة الميدانية — خط القادسية والمركز"
-                      className="w-full min-h-[44px] px-3 py-2 text-sm font-bold text-slate-950 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-400 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      المحافظة
-                    </label>
-                    {isProvinceLocked ? (
-                      <div className="min-h-[44px] flex items-center px-3 py-2 text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-black text-slate-900 dark:text-slate-100">
-                        محافظة {draft.province}
-                      </div>
-                    ) : (
-                      <div
-                        className="grid grid-cols-3 gap-1.5"
-                        role="group"
-                        aria-label="اختيار المحافظة"
-                      >
-                        {PROVINCES.map((prov) => (
-                          <button
-                            type="button"
-                            key={prov}
-                            aria-pressed={draft.province === prov}
-                            onClick={() => setDraft((p) => ({ ...p, province: prov }))}
-                            className={`min-h-[44px] py-2 px-2 rounded-xl border text-xs sm:text-sm font-black transition-colors cursor-pointer ${
-                              draft.province === prov
-                                ? 'bg-indigo-700 text-white border-indigo-700'
-                                : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                            }`}
-                          >
-                            {prov}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      اسم المسار أو المنطقة
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.routeName}
-                      onChange={(e) => setDraft((p) => ({ ...p, routeName: e.target.value }))}
-                      placeholder="مثال: طريق بغداد / حي المعلمين"
-                      className="w-full min-h-[44px] px-3 py-2 text-sm text-slate-950 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-400 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      تاريخ الجولة
-                    </label>
-                    <input
-                      type="date"
-                      value={draft.date}
-                      onChange={(e) => setDraft((p) => ({ ...p, date: e.target.value }))}
-                      className="w-full min-h-[44px] px-3 py-2 text-sm font-bold text-slate-950 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-400 outline-none tabular-nums"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      اسم مُعدّ التقرير
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.authorName}
-                      onChange={(e) => setDraft((p) => ({ ...p, authorName: e.target.value }))}
-                      placeholder="مدير المبيعات أو المسؤول"
-                      className="w-full min-h-[44px] px-3 py-2 text-sm text-slate-950 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-indigo-600 dark:focus:border-indigo-400 outline-none"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <label className="min-h-[38px] inline-flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={draft.useAutoStoreCount}
-                        onChange={(e) =>
-                          setDraft((p) => ({ ...p, useAutoStoreCount: e.target.checked }))
-                        }
-                        className="w-4 h-4 rounded text-indigo-700"
-                      />
-                      <span>
-                        حساب عدد المحلات المزورة تلقائياً من القائمة (
-                        {formatNumber(draft.stores.length, 0)} محل)
-                      </span>
-                    </label>
-
-                    {!draft.useAutoStoreCount && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          العدد المخصص للمحلات:
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={draft.reportedStoreCount}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              reportedStoreCount: Math.max(0, Number(e.target.value) || 0),
-                            }))
-                          }
-                          className="w-24 min-h-[40px] px-2.5 py-1 text-sm font-black text-slate-950 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-center tabular-nums"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-                  <div className="col-span-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">عنوان التقرير</div>
-                    <div className="text-sm font-black text-slate-950 dark:text-slate-100 mt-0.5">
-                      {draft.title || 'غير محدد'}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">المحافظة</div>
-                    <div className="text-sm font-black text-indigo-900 dark:text-indigo-300 mt-0.5">
-                      محافظة {draft.province}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                      اسم المسار أو المنطقة
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                      {draft.routeName?.trim() || 'غير محدد'}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3 tabular-nums">
-                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">تاريخ الجولة</div>
-                    <div className="text-sm font-black text-slate-950 dark:text-slate-100 mt-0.5">{draft.date}</div>
-                  </div>
-                  <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">اسم مُعدّ التقرير</div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                      {draft.authorName?.trim() || 'غير محدد'}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Section 2: Tour KPIs Summary */}
-            <section
-              aria-label="ملخص مؤشرات الجولة"
-              className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums"
-            >
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="h-1 bg-slate-800 dark:bg-slate-500" />
-                <div className="p-3.5 sm:p-4 space-y-1.5">
-                  <div className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-                    إجمالي المحلات المزورة
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-slate-100">
-                    {formatNumber(kpis.storesVisitedCount, 0)}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                    {draft.useAutoStoreCount ? 'ورقة منفصلة لكل محل' : 'رقم مخصص يدوياً'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="h-1 bg-indigo-700 dark:bg-indigo-500" />
-                <div className="p-3.5 sm:p-4 space-y-1.5">
-                  <div className="text-xs font-extrabold text-indigo-900 dark:text-indigo-300">
-                    الطلبات / الفواتير
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black text-indigo-950 dark:text-indigo-200">
-                    {formatNumber(kpis.ordersOrInvoicesCount, 0)}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                    {formatNumber(totalAvailableItemsAcrossStores, 0)} صنف متوفر مسجل
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="h-1 bg-emerald-700 dark:bg-emerald-500" />
-                <div className="p-3.5 sm:p-4 space-y-1.5">
-                  <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
-                    الزبائن المعاد تفعيلهم
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black text-emerald-950 dark:text-emerald-200">
-                    {formatNumber(kpis.reactivatedCount, 0)}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                    زبائن متوقفون نُشّطوا
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="h-1 bg-amber-600 dark:bg-amber-500" />
-                <div className="p-3.5 sm:p-4 space-y-1.5">
-                  <div className="text-xs font-extrabold text-amber-900 dark:text-amber-300">
-                    ملاحظات / منافسة
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black text-amber-950 dark:text-amber-200">
-                    {formatNumber(kpis.issuesOrCompetitionCount, 0)}
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                    {formatNumber(totalUnavailableItemsAcrossStores, 0)} صنف غير متوفر
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 3: Manager Strategic Narrative Tour Axes */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
-              <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                  <ClipboardCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
-                    2. محاور الجولة الكلية للمدير (الملخص الاستراتيجي)
-                  </h2>
-                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    النشاطات الإجمالية، التهديدات والمنافسة بالسوق، والتوصيات التنفيذية للإدارة
-                  </p>
-                </div>
-              </div>
-
-              {/* Mobile Segmented Switcher for Strategic Axes */}
-              <div className="flex lg:hidden bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setMobileAxisTab('activities')}
-                  className={`flex-1 min-h-[40px] py-1.5 px-2 rounded-lg text-center cursor-pointer flex items-center justify-center gap-1 ${
-                    mobileAxisTab === 'activities'
-                      ? 'bg-emerald-700 text-white'
-                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>النشاطات ({formatNumber(draft.activities.length, 0)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileAxisTab('threats')}
-                  className={`flex-1 min-h-[40px] py-1.5 px-2 rounded-lg text-center cursor-pointer flex items-center justify-center gap-1 ${
-                    mobileAxisTab === 'threats'
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  <span>التهديدات ({formatNumber(draft.threats.length, 0)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileAxisTab('recommendations')}
-                  className={`flex-1 min-h-[40px] py-1.5 px-2 rounded-lg text-center cursor-pointer flex items-center justify-center gap-1 ${
-                    mobileAxisTab === 'recommendations'
-                      ? 'bg-indigo-700 text-white'
-                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <Lightbulb className="w-3.5 h-3.5 shrink-0" />
-                  <span>التوصيات ({formatNumber(draft.recommendations.length, 0)})</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
-                {/* 1. Overall Activities */}
-                <div
-                  className={`border border-emerald-200 dark:border-emerald-900 rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-slate-800/60 flex-col ${
-                    mobileAxisTab === 'activities' ? 'flex' : 'hidden lg:flex'
-                  }`}
-                >
-                  <div className="bg-emerald-700 text-white px-3.5 py-2.5 flex items-center justify-between">
-                    <span className="text-xs font-black">1. النشاطات وإنجازات الجولة</span>
-                    <span className="text-[11px] bg-emerald-800 px-2 py-0.5 rounded-lg font-black tabular-nums">
-                      {formatNumber(draft.activities.length, 0)}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
-                    {isEditingOverall && (
-                      <div className="space-y-2">
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={newOverallActivity}
-                            onChange={(e) => setNewOverallActivity(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddOverallActivity();
-                              }
-                            }}
-                            placeholder="أدخل نشاطاً أو إنجازاً عاماً بالجولة..."
-                            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-emerald-600 outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddOverallActivity()}
-                            className="min-h-[42px] px-3.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black cursor-pointer shrink-0 flex items-center gap-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>إضافة</span>
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            'متابعة توفر الأصناف في رفوف المحلات',
-                            'تنظيم عروض خاصة لتنشيط المبيعات',
-                            'زيارة ومسح مسار الخط بالكامل',
-                            'معالجة مطالبات الزبائن الميدانية',
-                          ].map((sugg) => (
-                            <button
-                              key={sugg}
-                              type="button"
-                              onClick={() => handleAddOverallActivity(sugg)}
-                              className="text-[10.5px] font-bold px-2 py-1 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 rounded-lg cursor-pointer transition-colors text-right"
-                            >
-                              + {sugg}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={`${isEditingOverall ? 'pt-2.5 border-t border-emerald-200/70 dark:border-emerald-900/70' : ''} min-h-[88px]`}>
-                      {draft.activities.length > 0 ? (
-                        <ol className="space-y-1.5 text-xs text-slate-900 dark:text-slate-100">
-                          {draft.activities.map((item, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start justify-between gap-2 p-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700"
-                            >
-                              <div className="flex items-start gap-1.5 min-w-0">
-                                <span className="font-black text-emerald-800 dark:text-emerald-300 tabular-nums shrink-0">
-                                  {formatNumber(idx + 1, 0)}.
-                                </span>
-                                <span className="break-words leading-relaxed">{item}</span>
-                              </div>
-                              {isEditingOverall && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveOverallActivity(idx)}
-                                  title="حذف هذه النقطة"
-                                  aria-label={`حذف النقطة ${idx + 1}`}
-                                  className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 rounded cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </li>
-                          ))}
-                        </ol>
-                      ) : (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-                          لا توجد نشاطات مسجلة للجولة بعد.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Overall Threats & Competition */}
-                <div
-                  className={`border border-amber-200 dark:border-amber-900 rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-slate-800/60 flex-col ${
-                    mobileAxisTab === 'threats' ? 'flex' : 'hidden lg:flex'
-                  }`}
-                >
-                  <div className="bg-amber-600 text-white px-3.5 py-2.5 flex items-center justify-between">
-                    <span className="text-xs font-black">2. التهديدات والمنافسة بالسوق</span>
-                    <span className="text-[11px] bg-amber-700 px-2 py-0.5 rounded-lg font-black tabular-nums">
-                      {formatNumber(draft.threats.length, 0)}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
-                    {isEditingOverall && (
-                      <div className="space-y-2">
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={newOverallThreat}
-                            onChange={(e) => setNewOverallThreat(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddOverallThreat();
-                              }
-                            }}
-                            placeholder="أدخل تهديداً أو منافسة مرصودة بالسوق..."
-                            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-amber-600 outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddOverallThreat()}
-                            className="min-h-[42px] px-3.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black cursor-pointer shrink-0 flex items-center gap-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>إضافة</span>
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            'منافسة سعرية شديدة من علامات تجارية أخرى',
-                            'نقص سيولة وضعف حركة الزبائن في السوق',
-                            'صعوبة تصريف بعض الأوزان أو الأصناف',
-                            'تأخر وصول البضاعة إلى بعض المحلات',
-                          ].map((sugg) => (
-                            <button
-                              key={sugg}
-                              type="button"
-                              onClick={() => handleAddOverallThreat(sugg)}
-                              className="text-[10.5px] font-bold px-2 py-1 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/60 text-amber-950 dark:text-amber-200 border border-amber-200 dark:border-amber-800 rounded-lg cursor-pointer transition-colors text-right"
-                            >
-                              + {sugg}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={`${isEditingOverall ? 'pt-2.5 border-t border-amber-200/70 dark:border-amber-900/70' : ''} min-h-[88px]`}>
-                      {draft.threats.length > 0 ? (
-                        <ol className="space-y-1.5 text-xs text-slate-900 dark:text-slate-100">
-                          {draft.threats.map((item, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start justify-between gap-2 p-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700"
-                            >
-                              <div className="flex items-start gap-1.5 min-w-0">
-                                <span className="font-black text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
-                                  {formatNumber(idx + 1, 0)}.
-                                </span>
-                                <span className="break-words leading-relaxed">{item}</span>
-                              </div>
-                              {isEditingOverall && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveOverallThreat(idx)}
-                                  title="حذف هذه النقطة"
-                                  aria-label={`حذف النقطة ${idx + 1}`}
-                                  className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 rounded cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </li>
-                          ))}
-                        </ol>
-                      ) : (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-                          لا توجد تهديدات مسجلة حتى الآن.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Overall Recommendations */}
-                <div
-                  className={`border border-indigo-200 dark:border-indigo-900 rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-slate-800/60 flex-col ${
-                    mobileAxisTab === 'recommendations' ? 'flex' : 'hidden lg:flex'
-                  }`}
-                >
-                  <div className="bg-indigo-700 text-white px-3.5 py-2.5 flex items-center justify-between">
-                    <span className="text-xs font-black">3. التوصيات التنفيذية للمدير</span>
-                    <span className="text-[11px] bg-indigo-800 px-2 py-0.5 rounded-lg font-black tabular-nums">
-                      {formatNumber(draft.recommendations.length, 0)}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
-                    {isEditingOverall && (
-                      <div className="space-y-2">
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={newOverallRecommendation}
-                            onChange={(e) => setNewOverallRecommendation(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddOverallRecommendation();
-                              }
-                            }}
-                            placeholder="أدخل توصية تنفيذية للإدارة..."
-                            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:border-indigo-600 outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddOverallRecommendation()}
-                            className="min-h-[42px] px-3.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-xs font-black cursor-pointer shrink-0 flex items-center gap-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>إضافة</span>
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            'تثبيت زيارة أسبوعية منتظمة لمسار الخط',
-                            'توفير بضاعة ترويجية ومواد دعاية للمحلات',
-                            'مراجعة سياسة الأسعار والخصومات للأوزان الثقيلة',
-                            'تكثيف المتابعة مع المندوب لمراقبة تواريخ الصلاحية',
-                          ].map((sugg) => (
-                            <button
-                              key={sugg}
-                              type="button"
-                              onClick={() => handleAddOverallRecommendation(sugg)}
-                              className="text-[10.5px] font-bold px-2 py-1 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-950 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-lg cursor-pointer transition-colors text-right"
-                            >
-                              + {sugg}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={`${isEditingOverall ? 'pt-2.5 border-t border-indigo-200/70 dark:border-indigo-900/70' : ''} min-h-[88px]`}>
-                      {draft.recommendations.length > 0 ? (
-                        <ol className="space-y-1.5 text-xs text-slate-900 dark:text-slate-100">
-                          {draft.recommendations.map((item, idx) => (
-                            <li
-                              key={idx}
-                              className="flex items-start justify-between gap-2 p-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700"
-                            >
-                              <div className="flex items-start gap-1.5 min-w-0">
-                                <span className="font-black text-indigo-800 dark:text-indigo-300 tabular-nums shrink-0">
-                                  {formatNumber(idx + 1, 0)}.
-                                </span>
-                                <span className="break-words leading-relaxed">{item}</span>
-                              </div>
-                              {isEditingOverall && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveOverallRecommendation(idx)}
-                                  title="حذف هذه النقطة"
-                                  aria-label={`حذف النقطة ${idx + 1}`}
-                                  className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 rounded cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </li>
-                          ))}
-                        </ol>
-                      ) : (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
-                          لا توجد توصيات مسجلة حتى الآن.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Section 4: Consolidated Tour Visited Stores Overview */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                    <Store className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
-                      3. كشف ملخص كافة المحلات المزورة ({formatNumber(draft.stores.length, 0)} محل)
-                    </h2>
-                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      اضغط على «فتح المحل» للانتقال المباشر لتحرير ورقته أو إضافة أصنافه
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setReportMainTab('stores')}
-                  className="min-h-[40px] px-3.5 py-1.5 text-xs font-black bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto"
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>إدارة وتعديل تقارير المحلات</span>
-                </button>
-              </div>
-
-              {draft.stores.length > 0 ? (
-                <>
-                  {/* Desktop Table View */}
-                  <div className="hidden md:block overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-                    <table className="w-full text-right text-xs">
-                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black border-b border-slate-200 dark:border-slate-700">
-                        <tr>
-                          <th className="py-2.5 px-3 w-12 text-center">#</th>
-                          <th className="py-2.5 px-3">اسم المحل / الزبون</th>
-                          <th className="py-2.5 px-3">النوع</th>
-                          <th className="py-2.5 px-3">تاريخ الزيارة</th>
-                          <th className="py-2.5 px-3 text-center">حالة الزيارة</th>
-                          <th className="py-2.5 px-3 text-center">الأصناف (متوفر / نقص)</th>
-                          <th className="py-2.5 px-3 text-center">الصور</th>
-                          <th className="py-2.5 px-3">الملاحظة</th>
-                          <th className="py-2.5 px-3 text-center w-32">إجراء</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {draft.stores.map((st, idx) => {
-                          const availCount = st.availableItems?.length || 0;
-                          const unavailCount = st.unavailableItems?.length || 0;
-                          const photosCount = st.photos?.length || 0;
-                          return (
-                            <tr key={st.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
-                              <td className="py-2.5 px-3 text-center font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                                #{formatNumber(idx + 1, 0)}
-                              </td>
-                              <td className="py-2.5 px-3 font-black text-slate-950 dark:text-slate-100">
-                                <div>{st.storeName}</div>
-                                {st.ownerName && (
-                                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                    المسؤول: {st.ownerName}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-300">
-                                {st.storeType || 'مفرد'}
-                              </td>
-                              <td className="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
-                                {st.visitDate || draft.date}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <div className="flex items-center justify-center gap-1 flex-wrap">
-                                  {st.hasOrderOrInvoice && (
-                                    <span className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 text-[10.5px] font-bold rounded">
-                                      طلب ✓
-                                    </span>
-                                  )}
-                                  {st.isReactivated && (
-                                    <span className="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-950/70 text-indigo-900 dark:text-indigo-200 text-[10.5px] font-bold rounded">
-                                      مُنشّط ★
-                                    </span>
-                                  )}
-                                  {st.hasReturnsOrCompetition && (
-                                    <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold rounded">
-                                      منافسة !
-                                    </span>
-                                  )}
-                                  {!st.hasOrderOrInvoice &&
-                                    !st.isReactivated &&
-                                    !st.hasReturnsOrCompetition && (
-                                      <span className="text-[11px] text-slate-500 dark:text-slate-400">اعتيادية</span>
-                                    )}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 text-center tabular-nums font-bold">
-                                <span className="text-emerald-800 dark:text-emerald-300">
-                                  {formatNumber(availCount, 0)} متوفر
-                                </span>
-                                <span className="text-slate-300 dark:text-slate-600 mx-1">/</span>
-                                <span className="text-rose-700 dark:text-rose-300">
-                                  {formatNumber(unavailCount, 0)} نقص
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 text-center tabular-nums font-bold text-slate-700 dark:text-slate-300">
-                                {photosCount > 0 ? `${formatNumber(photosCount, 0)} صور` : '-'}
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 max-w-xs truncate text-[11px]">
-                                {st.note?.trim() || '-'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveStoreId(st.id);
-                                    setReportMainTab('stores');
-                                  }}
-                                  className="min-h-[34px] px-3 py-1 text-xs font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <span>فتح المحل</span>
-                                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Cards View */}
-                  <div className="md:hidden space-y-2.5">
-                    {draft.stores.map((st, idx) => {
-                      const availCount = st.availableItems?.length || 0;
-                      const unavailCount = st.unavailableItems?.length || 0;
-                      const photosCount = st.photos?.length || 0;
-                      return (
-                        <div
-                          key={st.id}
-                          className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3 space-y-2"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 tabular-nums">
-                                #{formatNumber(idx + 1, 0)} · {st.storeType || 'مفرد'} ·{' '}
-                                {st.visitDate || draft.date}
-                              </div>
-                              <h3 className="text-sm font-black text-slate-950 dark:text-slate-100 truncate mt-0.5">
-                                {st.storeName}
-                              </h3>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveStoreId(st.id);
-                                setReportMainTab('stores');
-                              }}
-                              className="min-h-[38px] px-3 py-1.5 text-xs font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl transition-colors cursor-pointer flex items-center gap-1 shrink-0"
-                            >
-                              <span>فتح المحل</span>
-                              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                            </button>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold pt-2 border-t border-slate-200 dark:border-slate-700 tabular-nums">
-                            {st.hasOrderOrInvoice && (
-                              <span className="text-emerald-800 dark:text-emerald-300">✓ طلب/فاتورة</span>
-                            )}
-                            {st.isReactivated && (
-                              <span className="text-indigo-800 dark:text-indigo-300">★ معاد تفعيله</span>
-                            )}
-                            {st.hasReturnsOrCompetition && (
-                              <span className="text-amber-800 dark:text-amber-300">! مرتجع/منافسة</span>
-                            )}
-                            <span className="text-slate-700 dark:text-slate-300">
-                              متوفر {formatNumber(availCount, 0)} / نقص{' '}
-                              {formatNumber(unavailCount, 0)}
-                            </span>
-                            {photosCount > 0 && (
-                              <span className="text-slate-600 dark:text-slate-400">
-                                · {formatNumber(photosCount, 0)} صور
-                              </span>
-                            )}
-                          </div>
-
-                          {st.note?.trim() && (
-                            <p className="text-[11px] text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2 rounded-lg">
-                              <strong className="text-slate-900 dark:text-slate-100">ملاحظة: </strong>
-                              {st.note.trim()}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <div className="py-8 px-4 text-center text-xs font-bold text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
-                  <p>لم يتم تسجيل أي محل في هذه الجولة الميدانية بعد.</p>
-                  <button
-                    type="button"
-                    onClick={() => setReportMainTab('stores')}
-                    className="min-h-[42px] px-4 py-2 text-xs font-black bg-indigo-700 text-white rounded-xl hover:bg-indigo-800 transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>الانتقال لتبويب تقارير المحلات وإضافة أول محل</span>
-                  </button>
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* ======================================================== */}
-        {/* TAB 2: تقرير كل محل (Per-Store Standalone Reports)        */}
-        {/* ======================================================== */}
-        {reportMainTab === 'stores' && (
-          <div className="space-y-4">
+        {/* Per-Store Reports Workspace (Standalone Per-Tour Report Tab Hidden) */}
+        <div className="space-y-4">
             {/* Top of Tab 2: Store Name Toggle + Delete / Edit / Preview + Store Selector */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5">
               {/* Active Store Action Row at the very top of Tab 2 */}
@@ -1774,26 +1080,38 @@ export const FieldVisitReportPage: React.FC = () => {
                 {draft.stores.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowAddStoreForm((prev) => !prev)}
-                    className="min-h-[40px] px-3.5 py-1.5 text-xs font-black bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0 self-start sm:self-auto"
+                    onClick={() => {
+                      if (showAddStoreForm) {
+                        setShowAddStoreForm(false);
+                      } else {
+                        handleOpenAddStoreAction();
+                      }
+                    }}
+                    data-testid="tab-add-store-btn"
+                    className="min-h-[48px] px-5 py-3 text-sm sm:text-base font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 self-stretch sm:self-auto"
                   >
-                    <Plus className="w-4 h-4 shrink-0" />
-                    <span>{showAddStoreForm ? 'إخفاء إضافة محل' : 'إضافة محل جديد'}</span>
+                    <Plus className="w-5 h-5 shrink-0" />
+                    <span>{showAddStoreForm ? 'إخفاء نموذج إضافة المحل' : 'اضافة محل جديد للتقرير'}</span>
                   </button>
                 )}
               </div>
 
               {/* Add New Store Bar (Always shown if 0 stores, or toggled when stores exist) */}
               {(draft.stores.length === 0 || showAddStoreForm) && (
-                <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 sm:p-4 space-y-3">
-                  <div className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <div
+                  ref={addStoreBoxRef}
+                  id="add-store-form-box"
+                  className="bg-slate-50 dark:bg-slate-800/80 border-2 border-indigo-200 dark:border-indigo-800 rounded-2xl p-3.5 sm:p-4 space-y-3"
+                >
+                  <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                     <Building2 className="w-4 h-4 text-indigo-700 dark:text-indigo-400 shrink-0" />
-                    <span>إضافة محل جديد لتقرير الجولة</span>
+                    <span>اضافة محل جديد للتقرير</span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
                     <div className="col-span-2 sm:col-span-5">
                       <input
+                        ref={newStoreNameInputRef}
                         type="text"
                         list="known-province-stores"
                         value={newStoreName}
@@ -1842,42 +1160,12 @@ export const FieldVisitReportPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleAddStore}
-                        className="w-full min-h-[44px] px-3 py-2 text-xs font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
+                        className="w-full min-h-[44px] px-3 py-2 text-xs sm:text-sm font-black bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         <Plus className="w-4 h-4 shrink-0" />
-                        <span>إضافة محل</span>
+                        <span>اضافة المحل</span>
                       </button>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-                    <label className="min-h-[32px] inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newStoreOrder}
-                        onChange={(e) => setNewStoreOrder(e.target.checked)}
-                        className="w-4 h-4 rounded text-indigo-700"
-                      />
-                      <span>تم تحصيل طلب / فاتورة</span>
-                    </label>
-                    <label className="min-h-[32px] inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newStoreReactivated}
-                        onChange={(e) => setNewStoreReactivated(e.target.checked)}
-                        className="w-4 h-4 rounded text-emerald-700"
-                      />
-                      <span>زبون معاد تفعيله</span>
-                    </label>
-                    <label className="min-h-[32px] inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newStoreIssue}
-                        onChange={(e) => setNewStoreIssue(e.target.checked)}
-                        className="w-4 h-4 rounded text-amber-600"
-                      />
-                      <span>رُصدت مرتجعات أو منافسة</span>
-                    </label>
                   </div>
                 </div>
               )}
@@ -1923,16 +1211,13 @@ export const FieldVisitReportPage: React.FC = () => {
                       addCatalogProduct={addProduct}
                       addCategory={addCategory}
                       hideBanner
+                      autoSavedTimestamp={autoSavedTimestamp}
+                      isAutoSaving={isAutoSaving}
                     />
                   ) : (
                     (() => {
                       const avail = activeStore.availableItems || [];
                       const unavail = activeStore.unavailableItems || [];
-                      const availQty = avail.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
-                      const availWeight = avail.reduce(
-                        (sum, i) => sum + (Number(i.totalWeightKg) || 0),
-                        0
-                      );
                       const stActivities = Array.isArray(activeStore.activities)
                         ? activeStore.activities
                         : [];
@@ -1957,64 +1242,21 @@ export const FieldVisitReportPage: React.FC = () => {
                                 </span>
                                 <span>·</span>
                                 <span>تاريخ الزيارة: {activeStore.visitDate || draft.date}</span>
-                                {activeStore.ownerName && (
-                                  <>
-                                    <span>·</span>
-                                    <span>المسؤول: {activeStore.ownerName}</span>
-                                  </>
-                                )}
-                                {activeStore.phone && (
-                                  <>
-                                    <span>·</span>
-                                    <span dir="ltr">{activeStore.phone}</span>
-                                  </>
-                                )}
                               </div>
                               <h3 className="text-base sm:text-lg font-black text-slate-950 dark:text-slate-100">
                                 تقرير المحل: {activeStore.storeName}
                               </h3>
-                              {activeStore.note?.trim() && (
-                                <p className="text-xs text-slate-700 dark:text-slate-300 font-semibold">
-                                  ملاحظة: {activeStore.note.trim()}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black shrink-0">
-                              {activeStore.hasOrderOrInvoice && (
-                                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200">
-                                  ✓ طلب / فاتورة
-                                </span>
-                              )}
-                              {activeStore.isReactivated && (
-                                <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950/70 text-indigo-900 dark:text-indigo-200">
-                                  ★ معاد تفعيله
-                                </span>
-                              )}
-                              {activeStore.hasReturnsOrCompetition && (
-                                <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200">
-                                  ! مرتجع / منافسة
-                                </span>
-                              )}
                             </div>
                           </div>
 
                           {/* Store Summary Metrics */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                          <div className="grid grid-cols-3 gap-2.5 tabular-nums">
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
                               <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
                                 الأصناف المتوفرة
                               </div>
                               <div className="text-lg font-black text-emerald-800 dark:text-emerald-300 mt-0.5">
                                 {formatNumber(avail.length, 0)} صنف
-                              </div>
-                            </div>
-                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
-                              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
-                                إجمالي القطع والوزن
-                              </div>
-                              <div className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100 mt-0.5">
-                                {formatNumber(availQty, 0)} قطعة · {formatWeight(availWeight).text}
                               </div>
                             </div>
                             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3">
@@ -2045,13 +1287,9 @@ export const FieldVisitReportPage: React.FC = () => {
                                 <table className="w-full text-right text-xs tabular-nums">
                                   <thead className="bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
                                     <tr>
-                                      <th className="py-2 px-2.5 font-black">#</th>
+                                      <th className="py-2 px-2.5 font-black w-12">#</th>
                                       <th className="py-2 px-2.5 font-black">الصنف</th>
                                       <th className="py-2 px-2.5 font-black">المنتج</th>
-                                      <th className="py-2 px-2.5 font-black text-center">القطع</th>
-                                      <th className="py-2 px-2.5 font-black text-center">
-                                        الوزن الكلي
-                                      </th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2065,12 +1303,6 @@ export const FieldVisitReportPage: React.FC = () => {
                                         </td>
                                         <td className="py-2 px-2.5 text-slate-950 dark:text-slate-100 font-black">
                                           {item.productName}
-                                        </td>
-                                        <td className="py-2 px-2.5 text-center font-black text-indigo-800 dark:text-indigo-300">
-                                          {formatNumber(item.qty, 0)}
-                                        </td>
-                                        <td className="py-2 px-2.5 text-center font-bold text-slate-900 dark:text-slate-200">
-                                          {formatNumber(item.totalWeightKg, 2)} كغم
                                         </td>
                                       </tr>
                                     ))}
@@ -2193,7 +1425,6 @@ export const FieldVisitReportPage: React.FC = () => {
               )}
             </section>
           </div>
-        )}
 
         {/* Bottom Save Report Action Bar */}
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -2232,6 +1463,223 @@ export const FieldVisitReportPage: React.FC = () => {
         </section>
       </div>
 
+      {/* Store Checklist Selection Modal (Triggered by top Preview button) */}
+      {isSelectStoresModalOpen && (
+        <div
+          data-testid="select-stores-preview-modal"
+          className="no-print fixed inset-0 z-50 bg-slate-900/70 dark:bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          dir="rtl"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <CheckSquare className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-black text-slate-950 dark:text-slate-100">
+                    اختيار المحلات لمعاينة التقرير وتنزيل PDF
+                  </h2>
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                    ضع علامة صح (✓) على المحلات المطلوبة ثم اضغط معاينة لعرضها وتنزيلها كملف PDF
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsSelectStoresModalOpen(false)}
+                aria-label="إغلاق نافذة اختيار المحلات"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filter & Bulk Actions Bar */}
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+              {(currentUser?.role === 'super_admin' || currentUser?.role === 'sda_manager') &&
+                allToursManagerOptions.length > 1 && (
+                  <select
+                    aria-label="تصفية التقرير الكلي حسب المدير"
+                    data-testid="all-tours-manager-filter"
+                    value={allToursManagerFilter}
+                    onChange={(e) => {
+                      setAllToursManagerFilter(e.target.value);
+                      setSelectedStoreKeys(new Set());
+                    }}
+                    className="w-full min-h-[42px] px-3 py-1.5 text-xs font-black bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-xl outline-none cursor-pointer"
+                  >
+                    <option value="__all__">
+                      جميع المدراء وكل الجولات ({formatNumber(allToursTotalVisitsCount, 0)} محل)
+                    </option>
+                    {allToursManagerOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.authorName} ({formatNumber(opt.storesCount, 0)} محل ·{' '}
+                        {formatNumber(opt.toursCount, 0)} جولة)
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="select-all-stores-btn"
+                    onClick={handleSelectAllChecklistStores}
+                    disabled={allChecklistStoreKeys.length === 0}
+                    className="min-h-[38px] px-3 py-1.5 text-xs font-black bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white rounded-xl transition-colors cursor-pointer"
+                  >
+                    تحديد الكل ({formatNumber(allChecklistStoreKeys.length, 0)})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="clear-all-stores-btn"
+                    onClick={handleClearChecklistStores}
+                    disabled={selectedAllToursVisitsCount === 0}
+                    className="min-h-[38px] px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl transition-colors cursor-pointer"
+                  >
+                    إلغاء التحديد
+                  </button>
+                </div>
+
+                <div className="text-xs font-black text-slate-800 dark:text-slate-200 tabular-nums">
+                  المحدد: {formatNumber(selectedAllToursVisitsCount, 0)} من{' '}
+                  {formatNumber(allToursFilteredVisitsCount, 0)} محل
+                </div>
+              </div>
+            </div>
+
+            {/* Scrollable Store Checklist */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
+              {allToursFilteredVisitsCount === 0 ? (
+                <div className="py-10 text-center text-xs font-bold text-slate-600 dark:text-slate-400">
+                  لا توجد محلات مسجلة للمعاينة حتى الآن.
+                </div>
+              ) : (
+                allToursFilteredReports.map((rep, repIdx) => {
+                  const tourTitle = formatFieldReportBadgeTitle(repIdx + 1, rep.province, rep.date);
+                  const repKeys = (rep.stores || []).map((st) =>
+                    getTourStoreCompositeKey(rep.id, st.id)
+                  );
+                  const allTourSelected =
+                    repKeys.length > 0 && repKeys.every((k) => selectedStoreKeys.has(k));
+
+                  return (
+                    <div
+                      key={rep.id}
+                      className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-slate-900"
+                    >
+                      <div className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
+                        <div className="font-black text-slate-900 dark:text-slate-100 truncate tabular-nums">
+                          {tourTitle} · {rep.authorName}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedStoreKeys((prev) => {
+                              const next = new Set(prev);
+                              if (allTourSelected) {
+                                repKeys.forEach((k) => next.delete(k));
+                              } else {
+                                repKeys.forEach((k) => next.add(k));
+                              }
+                              return next;
+                            });
+                          }}
+                          className="shrink-0 text-[11px] font-black text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
+                        >
+                          {allTourSelected ? 'إلغاء المجموعة' : 'تحديد المجموعة'}
+                        </button>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {(rep.stores || []).map((st) => {
+                          const compositeKey = getTourStoreCompositeKey(rep.id, st.id);
+                          const isChecked = selectedStoreKeys.has(compositeKey);
+                          const availCount = st.availableItems?.length || 0;
+                          const unavailCount = st.unavailableItems?.length || 0;
+                          const photosCount = st.photos?.length || 0;
+
+                          return (
+                            <label
+                              key={compositeKey}
+                              data-testid={`store-checklist-item-${st.id}`}
+                              className={`min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                isChecked
+                                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => toggleChecklistStoreKey(compositeKey)}
+                                  className="w-5 h-5 rounded accent-emerald-700 cursor-pointer shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-black text-slate-950 dark:text-slate-100 truncate">
+                                    {st.storeName}
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                                    {st.storeType || 'مفرد'} · {st.visitDate || rep.date}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 tabular-nums shrink-0">
+                                <span>{formatNumber(availCount, 0)} متوفر</span>
+                                <span className="mx-1 text-slate-300 dark:text-slate-600">·</span>
+                                <span>{formatNumber(unavailCount, 0)} نقص</span>
+                                {photosCount > 0 && (
+                                  <>
+                                    <span className="mx-1 text-slate-300 dark:text-slate-600">·</span>
+                                    <span>{formatNumber(photosCount, 0)} صور</span>
+                                  </>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsSelectStoresModalOpen(false)}
+                className="min-h-[44px] px-4 py-2 text-xs font-bold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl cursor-pointer"
+              >
+                إلغاء
+              </button>
+
+              <button
+                type="button"
+                data-testid="confirm-selected-stores-preview-btn"
+                disabled={selectedAllToursVisitsCount === 0}
+                onClick={() => {
+                  setIsSelectStoresModalOpen(false);
+                  setPreviewScope('all_tours');
+                  setIsPreviewOpen(true);
+                }}
+                className="min-h-[44px] px-5 py-2 text-xs sm:text-sm font-black bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl cursor-pointer flex items-center gap-2 tabular-nums"
+              >
+                <Eye className="w-4 h-4 shrink-0" />
+                <span>معاينة التقرير ({formatNumber(selectedAllToursVisitsCount, 0)} محل)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Print / PDF Preview Modal */}
       {isPreviewOpen && (
         <div
@@ -2244,12 +1692,16 @@ export const FieldVisitReportPage: React.FC = () => {
                 <FileText className="w-5 h-5 text-indigo-700 dark:text-indigo-400 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-slate-100 truncate">
-                    {previewScope === 'current' && activeStore
+                    {previewScope === 'all_tours'
+                      ? 'معاينة التقرير للمحلات المختارة (PDF / A4)'
+                      : previewScope === 'current' && activeStore
                       ? `معاينة التقرير الحالي للمحل: ${activeStore.storeName} (PDF / A4)`
                       : 'معاينة التقرير النهائي للطباعة والتصدير (PDF / A4)'}
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                    {previewScope === 'current' && activeStore
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate tabular-nums">
+                    {previewScope === 'all_tours'
+                      ? `يعرض ${formatNumber(selectedAllToursVisitsCount, 0)} محل مختار في ${formatNumber(selectedAllToursReports.length, 0)} جولة — جاهز لتنزيل PDF أو الطباعة`
+                      : previewScope === 'current' && activeStore
                       ? 'يُعرض ويُحفظ هذا المحل وحده فقط في ورقة A4 مستقلة'
                       : 'يُعرض كل محل في ورقة A4 مستقلة — اختر اتجاه الورقة ثم اضغط حفظ PDF أو طباعة'}
                   </div>
@@ -2267,6 +1719,21 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {previewScope === 'all_tours' && (
+                <button
+                  type="button"
+                  data-testid="change-selected-stores-btn"
+                  onClick={() => {
+                    setIsPreviewOpen(false);
+                    setIsSelectStoresModalOpen(true);
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 text-xs font-black bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800 rounded-xl cursor-pointer flex items-center gap-1.5"
+                >
+                  <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                  <span>تغيير المحلات المختارة</span>
+                </button>
+              )}
+
               <div className="grid grid-cols-2 sm:inline-flex flex-1 sm:flex-none rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-1">
                 <button
                   type="button"
@@ -2294,7 +1761,7 @@ export const FieldVisitReportPage: React.FC = () => {
 
               <button
                 type="button"
-                disabled={isExportingPdf}
+                disabled={isExportingPdf || (previewScope === 'all_tours' && selectedAllToursVisitsCount === 0)}
                 onClick={async () => {
                   if (!previewCaptureRef.current) return;
                   setIsExportingPdf(true);
@@ -2302,9 +1769,16 @@ export const FieldVisitReportPage: React.FC = () => {
                     const safeName =
                       previewScope === 'current' && activeStore
                         ? activeStore.storeName.replace(/[\\/:*?"<>|]/g, '_')
+                        : previewScope === 'all_tours'
+                        ? (allToursManagerFilter === '__all__'
+                            ? 'المحلات_المختارة'
+                            : allToursManagerOptions.find((o) => o.key === allToursManagerFilter)?.authorName || 'المدير'
+                          ).replace(/[\\/:*?"<>|]/g, '_')
                         : draft.province.replace(/[\\/:*?"<>|]/g, '_');
                     const pdfFilename =
-                      previewScope === 'current' && activeStore
+                      previewScope === 'all_tours'
+                        ? `تقرير_المحلات_المختارة_${safeName}_${getTodayLocalYYYYMMDD()}.pdf`
+                        : previewScope === 'current' && activeStore
                         ? `تقرير_محل_${safeName}_${draft.date}.pdf`
                         : `تقرير_ميداني_${safeName}_${draft.date}.pdf`;
                     await exportElementToA4Pdf(previewCaptureRef.current, {
@@ -2343,9 +1817,32 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-5 bg-slate-200/80 dark:bg-slate-950">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-5 bg-slate-200/80 dark:bg-slate-950 space-y-3">
+            {previewScope === 'all_tours' && selectedAllToursReports.length > 0 && (
+              <div
+                data-testid="all-tours-summary-bar"
+                className="max-w-[900px] mx-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="font-black text-slate-950 dark:text-slate-100 tabular-nums">
+                  ملخص المحلات المختارة ({formatNumber(selectedAllToursVisitsCount, 0)} محل ضمن{' '}
+                  {formatNumber(selectedAllToursReports.length, 0)} جولة):
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                  {selectedAllToursReports.map((rep, idx) => (
+                    <span
+                      key={rep.id}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 font-bold text-[11px]"
+                    >
+                      {formatFieldReportBadgeTitle(idx + 1, rep.province, rep.date)} ({formatNumber(rep.stores.length, 0)} محل)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <PrintableFieldVisitReport
               report={modalReportObject}
+              reports={previewScope === 'all_tours' ? selectedAllToursReports : undefined}
               orientation={printOrientation}
               mode="preview"
               onUploadStorePhoto={(storeId, files, slotIdx) => {
@@ -2363,6 +1860,7 @@ export const FieldVisitReportPage: React.FC = () => {
             <PrintableFieldVisitReport
               ref={previewCaptureRef}
               report={modalReportObject}
+              reports={previewScope === 'all_tours' ? selectedAllToursReports : undefined}
               orientation={printOrientation}
               mode="capture"
             />
@@ -2447,63 +1945,10 @@ export const FieldVisitReportPage: React.FC = () => {
         </div>
       )}
 
-      {/* Clear Field Tour Report Confirmation Modal */}
-      {confirmClearDraft && (
-        <div
-          className="no-print fixed inset-0 z-50 bg-slate-900/60 dark:bg-slate-950/80 flex items-center justify-center p-4"
-          dir="rtl"
-        >
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4">
-            <div className="flex items-center gap-2.5 text-rose-700 dark:text-rose-400">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h3 className="text-base font-black">تأكيد مسح تقرير الجولة الميدانية</h3>
-            </div>
-            <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-              {activeSavedReport ? (
-                <>
-                  <p>
-                    هل أنت متأكد من مسح تقرير الجولة الميدانية الحالية{' '}
-                    <strong className="text-slate-950 dark:text-slate-100">
-                      "{activeSavedReport.title}"
-                    </strong>{' '}
-                    وحذفه نهائياً من{' '}
-                    <strong className="text-rose-700 dark:text-rose-300">سجل التقارير المحفوظة</strong>؟
-                  </p>
-                  <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    سيتم حذف هذه النسخة من سجل التقارير المحفوظة وتفريغ النموذج للبدء بتقرير جديد.
-                  </p>
-                </>
-              ) : (
-                <p>
-                  هل أنت متأكد من مسح كافة بيانات مسودة تقرير الجولة الميدانية الحالية (المسار، المحاور، وكشف المحلات) والبدء بتقرير جديد فارغ؟
-                </p>
-              )}
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setConfirmClearDraft(false)}
-                className="min-h-[44px] px-4 py-2 text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-200 rounded-xl cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => void handleClearFieldTourConfirmed()}
-                className="min-h-[44px] px-4 py-2 text-xs font-black bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white rounded-xl cursor-pointer"
-              >
-                {isDeleting ? 'جاري المسح...' : 'نعم، مسح تقرير الجولة الميدانية'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Hidden Print-Only Sheet */}
       <PrintableFieldVisitReport
         report={isPreviewOpen ? modalReportObject : previewReportObject}
+        reports={isPreviewOpen && previewScope === 'all_tours' ? selectedAllToursReports : undefined}
         orientation={printOrientation}
         mode="print"
       />
