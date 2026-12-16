@@ -1,3 +1,5 @@
+import { encodeCanvasOptimizedDataUrl } from './performanceUtils';
+
 export async function resizeImageFileToDataUrl(
   file: File,
   maxWidth = 720,
@@ -28,7 +30,7 @@ export async function resizeImageFileToDataUrl(
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        resolve(encodeCanvasOptimizedDataUrl(canvas, quality));
       };
       img.src = String(reader.result || '');
     };

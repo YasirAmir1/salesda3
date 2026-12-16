@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import zlib from 'zlib';
+import { paginateItems } from './src/utils/performanceUtils.ts';
 import type {
   FieldVisitMatrixRow,
   FieldVisitPhoto,
@@ -369,9 +371,160 @@ function sanitizeVisitPhotos(raw: unknown, defaultCaption: string): VisitPhoto[]
   return result;
 }
 
-// ---- Express setup ----
+// ---- Express setup (compression + timeouts + JSON parser) ----
 const app = express();
 app.disable('x-powered-by');
+
+function shouldCompressContentType(ctHeader: string | number | string[] | undefined): boolean {
+  if (!ctHeader) return false;
+  const ct = Array.isArray(ctHeader) ? ctHeader.join(';') : String(ctHeader);
+  return /^(text\/|application\/(json|javascript|ecmascript|xml|manifest\+json)|image\/svg\+xml)/i.test(
+    ct
+  );
+}
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.method === 'HEAD' || req.headers['x-no-compression']) {
+    next();
+    return;
+  }
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const encoding: 'br' | 'gzip' | null = /\bbr\b/i.test(acceptEncoding)
+    ? 'br'
+    : /\bgzip\b/i.test(acceptEncoding)
+    ? 'gzip'
+    : null;
+  if (!encoding) {
+    next();
+    return;
+  }
+
+  const origWrite = res.write.bind(res) as (...args: unknown[]) => boolean;
+  const origEnd = res.end.bind(res) as (...args: unknown[]) => Response;
+  let decided = false;
+  let compressor: zlib.BrotliCompress | zlib.Gzip | null = null;
+
+  const initCompressor = (firstChunkLen: number) => {
+    decided = true;
+    const contentLengthHeader = res.getHeader('Content-Length');
+    const knownLength = contentLengthHeader ? Number(contentLengthHeader) : null;
+    if (
+      res.statusCode === 204 ||
+      res.statusCode === 304 ||
+      res.getHeader('Content-Encoding') ||
+      !shouldCompressContentType(res.getHeader('Content-Type')) ||
+      (knownLength !== null && knownLength > 0 && knownLength < 1024) ||
+      (knownLength === null && firstChunkLen > 0 && firstChunkLen < 1024 && !res.writableEnded)
+    ) {
+      return;
+    }
+
+    res.removeHeader('Content-Length');
+    res.setHeader('Content-Encoding', encoding);
+    res.vary('Accept-Encoding');
+
+    compressor =
+      encoding === 'br'
+        ? zlib.createBrotliCompress({
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+          })
+        : zlib.createGzip({ level: 6 });
+
+    compressor.on('data', (chunk: Buffer) => {
+      origWrite(chunk);
+    });
+    compressor.on('end', () => {
+      origEnd();
+    });
+    compressor.on('error', () => {
+      try {
+        origEnd();
+      } catch {
+        // Ignore already closed stream
+      }
+    });
+  };
+
+  res.write = ((chunk: unknown, encodingOrCb?: unknown, cb?: unknown) => {
+    const chunkLen = Buffer.isBuffer(chunk)
+      ? chunk.length
+      : typeof chunk === 'string'
+      ? Buffer.byteLength(chunk)
+      : 0;
+    if (!decided) {
+      initCompressor(chunkLen);
+    }
+    if (compressor) {
+      return compressor.write(
+        chunk as Buffer | string,
+        typeof encodingOrCb === 'string' ? (encodingOrCb as BufferEncoding) : 'utf8',
+        typeof encodingOrCb === 'function'
+          ? (encodingOrCb as () => void)
+          : typeof cb === 'function'
+          ? (cb as () => void)
+          : undefined
+      );
+    }
+    return origWrite(chunk, encodingOrCb, cb);
+  }) as Response['write'];
+
+  res.end = ((chunk?: unknown, encodingOrCb?: unknown, cb?: unknown) => {
+    const chunkLen = Buffer.isBuffer(chunk)
+      ? chunk.length
+      : typeof chunk === 'string'
+      ? Buffer.byteLength(chunk)
+      : 0;
+    if (!decided) {
+      initCompressor(chunkLen);
+    }
+    if (compressor) {
+      if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') {
+        compressor.end(
+          chunk as Buffer | string,
+          typeof encodingOrCb === 'string' ? (encodingOrCb as BufferEncoding) : 'utf8',
+          typeof encodingOrCb === 'function'
+            ? (encodingOrCb as () => void)
+            : typeof cb === 'function'
+            ? (cb as () => void)
+            : undefined
+        );
+      } else {
+        compressor.end();
+        if (typeof chunk === 'function') (chunk as () => void)();
+      }
+      return res;
+    }
+    return origEnd(chunk, encodingOrCb, cb);
+  }) as Response['end'];
+
+  next();
+});
+
+const API_REQUEST_TIMEOUT_MS = 15_000;
+app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    if (!res.headersSent) {
+      timedOut = true;
+      res.status(504).json({
+        error: 'انتهت مهلة معالجة الطلب على الخادم، يرجى المحاولة مجدداً',
+      });
+    }
+  }, API_REQUEST_TIMEOUT_MS);
+
+  res.on('finish', () => clearTimeout(timer));
+  res.on('close', () => clearTimeout(timer));
+
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (timedOut || res.headersSent) return res;
+    clearTimeout(timer);
+    return origJson(body);
+  }) as Response['json'];
+
+  next();
+});
+
 app.use(express.json({ limit: '20mb' }));
 
 function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
@@ -515,13 +668,65 @@ app.get('/api/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
 // ---- Protected App Data ----
 app.get('/api/data', requireAuth, (req: AuthRequest, res: Response) => {
   const current = req.user!;
+  const fieldsMode = req.query.fields === 'summary' ? 'summary' : 'full';
+  const rawPage = Number(req.query.page);
+  const rawLimit = Number(req.query.limit);
+  const hasPagination =
+    Number.isFinite(rawPage) && rawPage > 0 && Number.isFinite(rawLimit) && rawLimit > 0;
+
+  let visitsPayload = scopeVisits(store.visits, current);
+  let fieldReportsPayload = scopeFieldReports(store.fieldReports, current);
+
+  if (fieldsMode === 'summary') {
+    visitsPayload = visitsPayload.map((v) => ({
+      ...v,
+      visitPhotos: [],
+      availablePhotos: [],
+      unavailablePhotos: [],
+    }));
+    fieldReportsPayload = fieldReportsPayload.map((r) => ({
+      ...r,
+      photos: [],
+      stores: r.stores.map((s) => ({ ...s, photos: [] })),
+    }));
+  }
+
+  let pagination:
+    | {
+        visits: {
+          page: number;
+          pageSize: number;
+          totalItems: number;
+          totalPages: number;
+          hasNextPage: boolean;
+          hasPrevPage: boolean;
+        };
+      }
+    | undefined;
+
+  if (hasPagination) {
+    const pagedVisits = paginateItems(visitsPayload, rawPage, Math.min(rawLimit, 500));
+    visitsPayload = pagedVisits.items;
+    pagination = {
+      visits: {
+        page: pagedVisits.currentPage,
+        pageSize: pagedVisits.pageSize,
+        totalItems: pagedVisits.totalItems,
+        totalPages: pagedVisits.totalPages,
+        hasNextPage: pagedVisits.hasNext,
+        hasPrevPage: pagedVisits.hasPrev,
+      },
+    };
+  }
+
   res.json({
     user: sanitizeUser(current),
     users: scopeUsers(store.users, current),
     categories: store.categories,
     products: store.products,
-    visits: scopeVisits(store.visits, current),
-    fieldReports: scopeFieldReports(store.fieldReports, current),
+    visits: visitsPayload,
+    fieldReports: fieldReportsPayload,
+    ...(pagination ? { pagination } : {}),
   });
 });
 
@@ -1429,14 +1634,61 @@ async function startServer() {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
     });
+
+    // Keep Vite's style/client helpers intact while providing a silent no-op HMR transport when HMR is disabled
+    app.get('/@vite/client', async (req, res, next) => {
+      try {
+        const result = await vite.transformRequest(req.originalUrl || '/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const safeCode = result.code.replace(
+          /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+          'let wsTransport = { async connect() {}, async disconnect() {}, send() {} };'
+        );
+        res.status(200).type('application/javascript').send(safeCode);
+      } catch {
+        next();
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+        etag: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'index.html' || base === 'sw.js' || base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          } else if (/\.(js|css|woff2|png|jpe?g|webp|svg)$/i.test(base)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

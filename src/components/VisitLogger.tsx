@@ -22,11 +22,10 @@ import {
   VisitPhoto,
   VisitRecord,
 } from '../types';
-import { exportSingleVisitToExcel } from '../utils/exportHelpers';
 import { formatNumber, formatWeight } from '../utils/formatters';
-import { exportElementToA4Pdf } from '../utils/pdfExport';
 import { getVisitTotalPhotosCount } from '../utils/visitLogic';
 import { resolveCatalogProductMatch } from '../utils/fieldVisitLogic';
+import { useDebounce } from '../hooks/useDebounce';
 import {
   clearSingleVisitDraft,
   formatAutoSaveTime,
@@ -241,18 +240,21 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
     return Array.from(names);
   }, [scopedVisits]);
 
+  const debouncedSearchProduct = useDebounce(searchProduct, 180);
+
   // Filtered products list for dropdown
   const filteredProducts = useMemo(() => {
+    const q = debouncedSearchProduct.trim().toLowerCase();
     return products.filter((p) => {
       const matchCat =
         catalogCategoryFilter === 'all' || p.category === catalogCategoryFilter;
       const matchSearch =
-        !searchProduct ||
-        p.name.toLowerCase().includes(searchProduct.toLowerCase()) ||
-        (p.code && p.code.includes(searchProduct));
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.code && p.code.toLowerCase().includes(q));
       return matchCat && matchSearch;
     });
-  }, [products, catalogCategoryFilter, searchProduct]);
+  }, [products, catalogCategoryFilter, debouncedSearchProduct]);
 
   // Calculate live visit totals
   const totalWeightKg = useMemo(
@@ -1576,7 +1578,10 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => exportSingleVisitToExcel(lastSavedVisit)}
+                    onClick={async () => {
+                      const { exportSingleVisitToExcel } = await import('../utils/exportHelpers');
+                      await exportSingleVisitToExcel(lastSavedVisit);
+                    }}
                     className="min-h-[46px] py-3 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
                   >
                     <FileSpreadsheet className="w-4 h-4 shrink-0" />
@@ -1590,6 +1595,9 @@ export const VisitLogger: React.FC<Props> = ({ initialVisit, onVisitSaved, onCan
                       if (!pdfCaptureRef.current) return;
                       setIsExportingPdf(true);
                       try {
+                        const [{ exportElementToA4Pdf }] = await Promise.all([
+                          import('../utils/pdfExport'),
+                        ]);
                         const safeName = lastSavedVisit.customerName.replace(
                           /[\\/:*?"<>|]/g,
                           '_'

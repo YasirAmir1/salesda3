@@ -44,7 +44,6 @@ import {
 } from '../utils/fieldVisitLogic';
 import { formatNumber, getTodayLocalYYYYMMDD } from '../utils/formatters';
 import { resizeImageFileToDataUrl } from '../utils/imageResize';
-import { exportElementToA4Pdf } from '../utils/pdfExport';
 import {
   clearFieldReportDraft,
   formatAutoSaveTime,
@@ -659,14 +658,17 @@ export const FieldVisitReportPage: React.FC = () => {
         }
       } else {
         const remaining = Math.max(0, 5 - nextPhotos.length);
-        for (const file of selected.slice(0, remaining)) {
-          const dataUrl = await resizeImageFileToDataUrl(file);
-          nextPhotos.push({
-            id: `sph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
-            dataUrl,
-            caption: '',
-          });
-        }
+        const batch = await Promise.all(
+          selected.slice(0, remaining).map(async (file, idx) => {
+            const dataUrl = await resizeImageFileToDataUrl(file);
+            return {
+              id: `sph-${Date.now()}-${idx}-${Math.floor(Math.random() * 9000 + 1000)}`,
+              dataUrl,
+              caption: '',
+            };
+          })
+        );
+        nextPhotos.push(...batch);
       }
       const updatedPhotos = nextPhotos.slice(0, 5);
       if (targetReportId) {
@@ -1781,6 +1783,7 @@ export const FieldVisitReportPage: React.FC = () => {
                         : previewScope === 'current' && activeStore
                         ? `تقرير_محل_${safeName}_${draft.date}.pdf`
                         : `تقرير_ميداني_${safeName}_${draft.date}.pdf`;
+                    const { exportElementToA4Pdf } = await import('../utils/pdfExport');
                     await exportElementToA4Pdf(previewCaptureRef.current, {
                       filename: pdfFilename,
                       orientation: printOrientation,
@@ -1817,11 +1820,11 @@ export const FieldVisitReportPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-5 bg-slate-200/80 dark:bg-slate-950 space-y-3">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-1.5 sm:p-3 bg-slate-200/80 dark:bg-slate-950 space-y-3">
             {previewScope === 'all_tours' && selectedAllToursReports.length > 0 && (
               <div
                 data-testid="all-tours-summary-bar"
-                className="max-w-[900px] mx-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                className="max-w-[940px] mx-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div className="font-black text-slate-950 dark:text-slate-100 tabular-nums">
                   ملخص المحلات المختارة ({formatNumber(selectedAllToursVisitsCount, 0)} محل ضمن{' '}

@@ -65,6 +65,11 @@ import {
   INITIAL_USERS,
   INITIAL_VISITS,
 } from '../data/mockData';
+import {
+  dedupeInFlight,
+  RequestTimeoutError,
+  withTimeout,
+} from '../utils/performanceUtils';
 
 export interface CreateUserInput extends Omit<User, 'id'> {
   password?: string;
@@ -113,6 +118,10 @@ interface AppContextType {
 
   visits: VisitRecord[];
   scopedVisits: VisitRecord[];
+  isInitialDataLoaded: boolean;
+  visitsLimit: number;
+  hasMoreVisits: boolean;
+  loadMoreVisits: () => void;
   addVisit: (visit: Omit<VisitRecord, 'id' | 'createdAt'>) => Promise<VisitRecord | null>;
   updateVisit: (visit: VisitRecord) => Promise<ActionResult>;
   deleteVisit: (id: string) => Promise<ActionResult>;
@@ -287,9 +296,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [isInitialDataLoaded, setIsInitialDataLoaded] = useState<boolean>(false);
+  const [visitsLimit, setVisitsLimit] = useState<number>(200);
 
   const isBootstrappingRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<FirestoreConnectionStatus | null> | null>(null);
+  const inflightCategoryRef = useRef<Map<string, Promise<void>>>(new Map());
+  const inflightMutationRef = useRef<Map<string, Promise<any>>>(new Map());
   const localPasswordHintsRef = useRef<Record<string, string>>((() => {
     if (typeof window === 'undefined') return {};
     try {
@@ -462,7 +475,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const userRef = doc(db, 'users', fbUser.uid);
     let userSnap;
     try {
-      userSnap = await getDoc(userRef);
+      userSnap = await withTimeout(getDoc(userRef), 10000);
     } catch (error: any) {
       const code = String(error?.code || '');
       const msg = String(error?.message || '');
@@ -553,18 +566,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setIsLoadingAuth(true);
       try {
-        const status = await refreshAuthStatus();
-        if (status?.permissionDenied) {
+        const [status] = await Promise.all([
+          refreshAuthStatus(),
+          resolveSignedInUser(fbUser),
+        ]);
+        if (status?.permissionDenied || status?.missingDatabase) {
           setCurrentUser(null);
           await signOut(auth).catch(() => {});
           return;
         }
-        if (status?.missingDatabase) {
-          setCurrentUser(null);
-          await signOut(auth).catch(() => {});
-          return;
-        }
-        await resolveSignedInUser(fbUser);
       } catch {
         setCurrentUser(null);
         setAuthNotice('تعذر التحقق من حسابك. يرجى تسجيل الدخول مرة أخرى.');
@@ -652,11 +662,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
 
-    // 3. Visits (strictly scoped for branch sales_manager to pass security rules)
+    // 3. Visits (strictly scoped for branch sales_manager to pass security rules; progressive limit pagination)
+    setIsInitialDataLoaded(false);
     const visitsQuery =
       currentRole === 'sales_manager' && currentProvince !== 'all'
-        ? query(collection(db, 'visits'), where('province', '==', currentProvince), limit(200))
-        : query(collection(db, 'visits'), limit(200));
+        ? query(collection(db, 'visits'), where('province', '==', currentProvince), limit(visitsLimit))
+        : query(collection(db, 'visits'), limit(visitsLimit));
     unsubs.push(
       onSnapshot(
         visitsQuery,
@@ -687,8 +698,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             };
           });
           setVisits(list);
+          setIsInitialDataLoaded(true);
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'visits')
+        (error) => {
+          setIsInitialDataLoaded(true);
+          handleFirestoreError(error, OperationType.LIST, 'visits');
+        }
       )
     );
 
@@ -804,7 +819,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       for (const unsub of unsubs) unsub();
     };
-  }, [authReady, currentUid, currentRole, currentProvince]);
+  }, [authReady, currentUid, currentRole, currentProvince, visitsLimit]);
 
   // Sync filters when user changes
   useEffect(() => {
@@ -910,11 +925,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [fieldReports, visits]);
 
-  const scopedVisits = currentUser ? scopeVisitsByUser(mergedVisits, currentUser) : [];
-  const scopedUsers = currentUser ? scopeUsersByUser(cloudUsers, currentUser) : [];
-  const scopedFieldReports = currentUser
-    ? scopeFieldReportsByUser(fieldReports, currentUser)
-    : [];
+  const scopedVisits = useMemo(
+    () => (currentUser ? scopeVisitsByUser(mergedVisits, currentUser) : []),
+    [mergedVisits, currentUser]
+  );
+  const scopedUsers = useMemo(
+    () => (currentUser ? scopeUsersByUser(cloudUsers, currentUser) : []),
+    [cloudUsers, currentUser]
+  );
+  const scopedFieldReports = useMemo(
+    () => (currentUser ? scopeFieldReportsByUser(fieldReports, currentUser) : []),
+    [fieldReports, currentUser]
+  );
+
+  const hasMoreVisits = visits.length >= visitsLimit && visitsLimit < 1000;
+  const loadMoreVisits = useCallback(() => {
+    setVisitsLimit((prev) => Math.min(1000, prev + 200));
+  }, []);
 
   // Create credentials via isolated secondary Auth without disrupting current admin session
   const createSecondaryAccount = useCallback(
@@ -946,7 +973,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // First-Run Bootstrap: Admin assigns initial passwords for all 5 SDA accounts
-  const bootstrapAuth = async (passwords: Record<string, string>): Promise<ActionResult> => {
+  const bootstrapAuth = useCallback(async (passwords: Record<string, string>): Promise<ActionResult> => {
     setAuthNotice(null);
 
     for (const u of INITIAL_USERS) {
@@ -1039,27 +1066,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const uidByStaffId = new Map<string, string>();
       uidByStaffId.set(adminSeed.id, adminUid);
 
-      // Provision the 4 manager Auth accounts first so Firestore is only marked initialized
-      // if all 5 Firebase Auth accounts succeeded cleanly.
+      // Provision the 4 manager Auth accounts in parallel so Firebase Auth setup completes quickly.
       const others = INITIAL_USERS.filter((u) => u.id !== adminSeed.id);
-      const provisionedManagers: Array<{
-        user: (typeof INITIAL_USERS)[number];
-        uid: string;
-        authEmail: string;
-        version: number;
-      }> = [];
-
-      for (const u of others) {
-        const pw = passwords[u.id].trim();
-        const created = await createSecondaryAccount(u.username, pw, 1);
-        uidByStaffId.set(u.id, created.uid);
-        provisionedManagers.push({
-          user: u,
-          uid: created.uid,
-          authEmail: created.authEmail,
-          version: created.version,
-        });
-      }
+      const provisionedManagers = await Promise.all(
+        others.map(async (u) => {
+          const pw = passwords[u.id].trim();
+          const created = await withTimeout(
+            createSecondaryAccount(u.username, pw, 1),
+            12000,
+            'انتهت مهلة إنشاء حسابات المدراء، يرجى المحاولة مجدداً'
+          );
+          uidByStaffId.set(u.id, created.uid);
+          return {
+            user: u,
+            uid: created.uid,
+            authEmail: created.authEmail,
+            version: created.version,
+          };
+        })
+      );
 
       // Write admin + authMeta + all 5 users + all 5 authLookup records in one atomic batch
       const setupBatch = writeBatch(db);
@@ -1187,10 +1212,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       isBootstrappingRef.current = false;
     }
-  };
+  }, [createSecondaryAccount, refreshAuthStatus, resolveSignedInUser, seedInitialDataOnce, testConnection]);
 
   // Username Handle or Email + Password Login
-  const login = async (usernameOrEmail: string, password: string): Promise<ActionResult> => {
+  const login = useCallback(async (usernameOrEmail: string, password: string): Promise<ActionResult> => {
     setAuthNotice(null);
     const trimmed = (usernameOrEmail || '').trim();
     if (!trimmed || !password) {
@@ -1206,11 +1231,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const lookupRef = doc(db, 'authLookup', handle);
       let lookupSnap;
       try {
-        lookupSnap = await getDocFromServer(lookupRef);
+        lookupSnap = await withTimeout(getDocFromServer(lookupRef), 8000);
       } catch (serverErr: any) {
         const code = String(serverErr?.code || '');
         if (code === 'permission-denied') throw serverErr;
-        lookupSnap = await getDoc(lookupRef);
+        lookupSnap = await withTimeout(getDoc(lookupRef), 8000);
       }
       if (!lookupSnap.exists()) {
         return { authEmail: null };
@@ -1313,16 +1338,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (code === 'auth/too-many-requests') {
         return { ok: false, error: 'تم حظر المحاولات مؤقتاً لكثرة المحاولات الخاطئة. يرجى المحاولة بعد قليل.' };
       }
+      if (err instanceof RequestTimeoutError) {
+        return { ok: false, error: err.message };
+      }
       return { ok: false, error: 'تعذر تسجيل الدخول، يرجى التأكد من الاتصال والمحاولة مرة أخرى.' };
     }
-  };
+  }, [refreshAuthStatus]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     setAuthNotice(null);
     await signOut(auth);
-  };
+  }, []);
 
-  const addUser = async (userData: CreateUserInput): Promise<ActionResult> => {
+  const addUser = useCallback(async (userData: CreateUserInput): Promise<ActionResult> => {
     if (!currentUser || currentUser.role !== 'super_admin') {
       return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
     }
@@ -1440,9 +1468,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ok: false, error: formatUserMutationError(err) };
     }
-  };
+  }, [cloudUsers, createSecondaryAccount, currentUser]);
 
-  const updateUser = async (updated: UpdateUserInput): Promise<ActionResult> => {
+  const updateUser = useCallback(async (updated: UpdateUserInput): Promise<ActionResult> => {
     if (!currentUser || currentUser.role !== 'super_admin') {
       return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
     }
@@ -1780,9 +1808,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ok: false, error: formatUserMutationError(error) };
     }
-  };
+  }, [cloudUsers, createSecondaryAccount, currentUser, fieldReports, firebaseUser, visits]);
 
-  const deleteUser = async (id: string): Promise<ActionResult> => {
+  const deleteUser = useCallback(async (id: string): Promise<ActionResult> => {
     if (!currentUser || currentUser.role !== 'super_admin') {
       return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
     }
@@ -1806,365 +1834,567 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `users/${id}`);
     }
-  };
+  }, [cloudUsers, currentUser]);
 
-  const addCategory = async (category: string): Promise<void> => {
-    if (!currentUser) return;
-    const trimmed = category.trim().slice(0, 100);
-    if (!trimmed) return;
-    if (categories.includes(trimmed)) return;
-    const catId = `cat-${await sha256Hex(trimmed)}`.slice(0, 40);
-    const catRef = doc(db, 'categories', catId);
-    try {
-      await setDoc(catRef, {
-        name: trimmed,
-        active: true,
-        createdBy: currentUser.id,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        setIsCatalogRulesPending(true);
+  const addCategory = useCallback(
+    async (category: string): Promise<void> => {
+      if (!currentUser) return;
+      const trimmed = category.trim().slice(0, 100);
+      if (!trimmed) return;
+      if (categories.includes(trimmed)) return;
+
+      return dedupeInFlight(inflightCategoryRef.current, trimmed, async () => {
+        // Optimistic UI update
         setCustomCategories((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
-        return;
-      }
-      handleFirestoreError(error, OperationType.CREATE, `categories/${catId}`);
-    }
-  };
+        const catId = `cat-${await sha256Hex(trimmed)}`.slice(0, 40);
+        const catRef = doc(db, 'categories', catId);
+        try {
+          await withTimeout(
+            setDoc(catRef, {
+              name: trimmed,
+              active: true,
+              createdBy: currentUser.id,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+            10000
+          );
+        } catch (error) {
+          if (isPermissionDeniedError(error)) {
+            setIsCatalogRulesPending(true);
+            return;
+          }
+          // Rollback optimistic category on failure
+          setCustomCategories((prev) => prev.filter((c) => c !== trimmed));
+          handleFirestoreError(error, OperationType.CREATE, `categories/${catId}`);
+        }
+      });
+    },
+    [currentUser, categories]
+  );
 
-  const addProduct = async (
-    prodData: Omit<Product, 'id' | 'createdAt'>
-  ): Promise<Product | null> => {
-    if (!currentUser) return null;
-    const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const prodRef = doc(db, 'products', id);
-    const localCreated: Product = {
-      ...prodData,
-      id,
-      createdAt: new Date().toISOString(),
-    };
-    try {
-      await setDoc(
-        prodRef,
-        buildProductWritePayload(id, { ...prodData, active: true }, currentUser.id, true)
-      );
-      if (prodData.category?.trim()) {
-        await addCategory(prodData.category);
-      }
-      return localCreated;
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        setIsCatalogRulesPending(true);
-        // Allow quick custom products added during a visit or field report to proceed locally
-        if (prodData.isCustom) {
+  const addProduct = useCallback(
+    async (prodData: Omit<Product, 'id' | 'createdAt'>): Promise<Product | null> => {
+      if (!currentUser) return null;
+      const id = `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const prodRef = doc(db, 'products', id);
+      const localCreated: Product = {
+        ...prodData,
+        id,
+        createdAt: new Date().toISOString(),
+      };
+
+      // Optimistic UI insertion
+      setCloudProductOverrides((prev) => {
+        const next = new Map(prev);
+        next.set(id, { ...localCreated, active: true });
+        return next;
+      });
+
+      try {
+        await Promise.all([
+          withTimeout(
+            setDoc(
+              prodRef,
+              buildProductWritePayload(id, { ...prodData, active: true }, currentUser.id, true)
+            ),
+            10000
+          ),
+          prodData.category?.trim() ? addCategory(prodData.category) : Promise.resolve(),
+        ]);
+        return localCreated;
+      } catch (error) {
+        if (isPermissionDeniedError(error)) {
+          setIsCatalogRulesPending(true);
+          if (prodData.isCustom) {
+            return localCreated;
+          }
           setCloudProductOverrides((prev) => {
             const next = new Map(prev);
-            next.set(id, { ...localCreated, isCustom: true, active: true });
+            next.delete(id);
             return next;
           });
-          return localCreated;
+          return null;
         }
-        return null;
-      }
-      handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
-    }
-  };
-
-  const updateProduct = async (updated: Product): Promise<ActionResult> => {
-    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
-    const safeId = toSafeFirestoreId(updated.id, 'p');
-    const prodRef = doc(db, 'products', safeId);
-    try {
-      const existing = await getDoc(prodRef);
-      if (existing.exists()) {
-        await updateDoc(prodRef, {
-          name: String(updated.name || '').trim().slice(0, 160),
-          category: String(updated.category || DEFAULT_CATEGORIES[0]).trim().slice(0, 100),
-          unitWeightKg: Math.max(0, Math.min(10000, Number(updated.unitWeightKg) || 0)),
-          unitWeightInput: Math.max(0, Math.min(1000000, Number(updated.unitWeightInput) || 0)),
-          weightUnit: updated.weightUnit === 'kg' ? 'kg' : 'g',
-          code: String(updated.code || '').trim().slice(0, 80),
-          unitsPerCarton: Math.max(1, Math.min(10000, Number(updated.unitsPerCarton) || 24)),
-          updatedAt: serverTimestamp(),
+        // Rollback optimistic insert on error
+        setCloudProductOverrides((prev) => {
+          const next = new Map(prev);
+          next.delete(id);
+          return next;
         });
-      } else {
-        await setDoc(
-          prodRef,
-          buildProductWritePayload(safeId, { ...updated, active: true }, currentUser.id, true)
-        );
+        handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
       }
-      if (updated.category?.trim()) {
-        await addCategory(updated.category);
-      }
-      return { ok: true };
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        setIsCatalogRulesPending(true);
-        return {
-          ok: false,
-          error: 'تعذر حفظ تعديل الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
-        };
-      }
-      handleFirestoreError(error, OperationType.UPDATE, `products/${safeId}`);
-    }
-  };
+    },
+    [currentUser, addCategory]
+  );
 
-  const deleteProduct = async (id: string): Promise<ActionResult> => {
-    if (!currentUser || currentUser.role !== 'super_admin') {
-      return { ok: false, error: 'صلاحية حذف الأصناف لمدير التطبيق فقط' };
-    }
-    const safeId = toSafeFirestoreId(id, 'p');
-    const prodRef = doc(db, 'products', safeId);
-    const isBuiltIn = INITIAL_PRODUCTS.some((p) => p.id === safeId);
-    try {
-      if (isBuiltIn) {
-        const builtIn = INITIAL_PRODUCTS.find((p) => p.id === safeId)!;
-        const existing = await getDoc(prodRef);
-        if (existing.exists()) {
-          await updateDoc(prodRef, { active: false, updatedAt: serverTimestamp() });
+  const updateProduct = useCallback(
+    async (updated: Product): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+      const safeId = toSafeFirestoreId(updated.id, 'p');
+      const prodRef = doc(db, 'products', safeId);
+      const prevOverride = cloudProductOverrides.get(safeId);
+
+      // Optimistic UI update
+      setCloudProductOverrides((prev) => {
+        const next = new Map(prev);
+        next.set(safeId, { ...updated, id: safeId, active: true });
+        return next;
+      });
+
+      try {
+        const runUpdate = async () => {
+          // Skip redundant pre-write getDoc when local cloud override cache already knows the doc exists
+          if (prevOverride) {
+            try {
+              await withTimeout(
+                updateDoc(prodRef, {
+                  name: String(updated.name || '').trim().slice(0, 160),
+                  category: String(updated.category || DEFAULT_CATEGORIES[0]).trim().slice(0, 100),
+                  unitWeightKg: Math.max(0, Math.min(10000, Number(updated.unitWeightKg) || 0)),
+                  unitWeightInput: Math.max(0, Math.min(1000000, Number(updated.unitWeightInput) || 0)),
+                  weightUnit: updated.weightUnit === 'kg' ? 'kg' : 'g',
+                  code: String(updated.code || '').trim().slice(0, 80),
+                  unitsPerCarton: Math.max(1, Math.min(10000, Number(updated.unitsPerCarton) || 24)),
+                  updatedAt: serverTimestamp(),
+                }),
+                10000
+              );
+              return;
+            } catch (updErr: any) {
+              if (updErr?.code !== 'not-found') throw updErr;
+            }
+          }
+          await withTimeout(
+            setDoc(
+              prodRef,
+              buildProductWritePayload(safeId, { ...updated, active: true }, currentUser.id, true),
+              { merge: true }
+            ),
+            10000
+          );
+        };
+
+        await Promise.all([
+          runUpdate(),
+          updated.category?.trim() ? addCategory(updated.category) : Promise.resolve(),
+        ]);
+        return { ok: true };
+      } catch (error) {
+        // Rollback optimistic update
+        setCloudProductOverrides((prev) => {
+          const next = new Map(prev);
+          if (prevOverride) {
+            next.set(safeId, prevOverride);
+          } else {
+            next.delete(safeId);
+          }
+          return next;
+        });
+
+        if (isPermissionDeniedError(error)) {
+          setIsCatalogRulesPending(true);
+          return {
+            ok: false,
+            error: 'تعذر حفظ تعديل الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+          };
+        }
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        handleFirestoreError(error, OperationType.UPDATE, `products/${safeId}`);
+      }
+    },
+    [currentUser, cloudProductOverrides, addCategory]
+  );
+
+  const deleteProduct = useCallback(
+    async (id: string): Promise<ActionResult> => {
+      if (!currentUser || currentUser.role !== 'super_admin') {
+        return { ok: false, error: 'صلاحية حذف الأصناف لمدير التطبيق فقط' };
+      }
+      const safeId = toSafeFirestoreId(id, 'p');
+      const prodRef = doc(db, 'products', safeId);
+      const builtIn = INITIAL_PRODUCTS.find((p) => p.id === safeId);
+      const isBuiltIn = Boolean(builtIn);
+      const prevOverride = cloudProductOverrides.get(safeId);
+
+      // Optimistic removal from visible catalog
+      setCloudProductOverrides((prev) => {
+        const next = new Map(prev);
+        if (isBuiltIn && builtIn) {
+          next.set(safeId, { ...builtIn, active: false });
         } else {
-          await setDoc(
-            prodRef,
-            buildProductWritePayload(safeId, { ...builtIn, active: false }, currentUser.id, true)
+          next.delete(safeId);
+        }
+        return next;
+      });
+
+      try {
+        if (isBuiltIn && builtIn) {
+          await withTimeout(
+            setDoc(
+              prodRef,
+              buildProductWritePayload(safeId, { ...builtIn, active: false }, currentUser.id, !prevOverride),
+              { merge: true }
+            ),
+            10000
+          );
+        } else {
+          await withTimeout(deleteDoc(prodRef), 10000);
+        }
+        return { ok: true };
+      } catch (error) {
+        // Rollback optimistic delete
+        setCloudProductOverrides((prev) => {
+          const next = new Map(prev);
+          if (prevOverride) {
+            next.set(safeId, prevOverride);
+          } else {
+            next.delete(safeId);
+          }
+          return next;
+        });
+
+        if (isPermissionDeniedError(error)) {
+          setIsCatalogRulesPending(true);
+          return {
+            ok: false,
+            error: 'تعذر حذف الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+          };
+        }
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        handleFirestoreError(error, OperationType.DELETE, `products/${safeId}`);
+      }
+    },
+    [currentUser, cloudProductOverrides]
+  );
+
+  const importProducts = useCallback(
+    async (newItems: Product[]): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+      try {
+        const itemsToSave = newItems.slice(0, 200);
+        const batch = writeBatch(db);
+        for (const item of itemsToSave) {
+          const safeId = toSafeFirestoreId(item.id || `p-${Date.now()}`, 'p');
+          batch.set(
+            doc(db, 'products', safeId),
+            buildProductWritePayload(safeId, { ...item, active: true }, currentUser.id, true)
           );
         }
-      } else {
-        await deleteDoc(prodRef);
+        await withTimeout(batch.commit(), 15000);
+        return { ok: true };
+      } catch (error) {
+        if (isPermissionDeniedError(error)) {
+          setIsCatalogRulesPending(true);
+          return {
+            ok: false,
+            error: 'تعذر استيراد الأصناف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
+          };
+        }
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        handleFirestoreError(error, OperationType.WRITE, 'products/import');
       }
-      return { ok: true };
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        setIsCatalogRulesPending(true);
-        return {
-          ok: false,
-          error: 'تعذر حذف الصنف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
-        };
-      }
-      handleFirestoreError(error, OperationType.DELETE, `products/${safeId}`);
-    }
-  };
+    },
+    [currentUser]
+  );
 
-  const importProducts = async (newItems: Product[]): Promise<ActionResult> => {
-    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
-    try {
-      const itemsToSave = newItems.slice(0, 200);
-      const batch = writeBatch(db);
-      for (const item of itemsToSave) {
-        const safeId = toSafeFirestoreId(item.id || `p-${Date.now()}`, 'p');
-        batch.set(
-          doc(db, 'products', safeId),
-          buildProductWritePayload(safeId, { ...item, active: true }, currentUser.id, true)
-        );
-      }
-      await batch.commit();
-      return { ok: true };
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        setIsCatalogRulesPending(true);
-        return {
-          ok: false,
-          error: 'تعذر استيراد الأصناف سحابياً: يرجى تحديث ونشر قواعد الحماية (Firestore Rules) في لوحة Firebase.',
-        };
-      }
-      handleFirestoreError(error, OperationType.WRITE, 'products/import');
-    }
-  };
-
-  const addVisit = async (
-    visitData: Omit<VisitRecord, 'id' | 'createdAt'>
-  ): Promise<VisitRecord | null> => {
-    if (!currentUser) return null;
-    const id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    try {
-      await setDoc(
-        doc(db, 'visits', id),
-        buildVisitWritePayload(id, { ...visitData, authorUid: currentUser.id }, true)
-      );
-      return {
+  const addVisit = useCallback(
+    async (visitData: Omit<VisitRecord, 'id' | 'createdAt'>): Promise<VisitRecord | null> => {
+      if (!currentUser) return null;
+      const id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const optimisticRecord: VisitRecord = {
         ...visitData,
         id,
         createdAt: new Date().toISOString(),
       };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `visits/${id}`);
-    }
-  };
 
-  const updateVisit = async (updated: VisitRecord): Promise<ActionResult> => {
-    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
-    const safeId = toSafeFirestoreId(updated.id, 'v');
-    try {
-      const visitRef = doc(db, 'visits', safeId);
-      const existing = await getDoc(visitRef);
-      const authorUid = existing.exists() ? String(existing.data()?.authorUid || currentUser.id) : currentUser.id;
-      const payload = buildVisitWritePayload(
-        safeId,
-        { ...updated, authorUid },
-        !existing.exists()
-      );
-      if (existing.exists()) {
-        await updateDoc(visitRef, payload);
-      } else {
-        await setDoc(visitRef, payload);
+      // Optimistic insertion
+      setVisits((prev) => [optimisticRecord, ...prev]);
+
+      try {
+        await withTimeout(
+          setDoc(
+            doc(db, 'visits', id),
+            buildVisitWritePayload(id, { ...visitData, authorUid: currentUser.id }, true)
+          ),
+          12000
+        );
+        return optimisticRecord;
+      } catch (error) {
+        // Rollback optimistic insertion
+        setVisits((prev) => prev.filter((v) => v.id !== id));
+        handleFirestoreError(error, OperationType.CREATE, `visits/${id}`);
       }
-      return { ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `visits/${safeId}`);
-    }
-  };
+    },
+    [currentUser]
+  );
 
-  const deleteVisit = async (id: string): Promise<ActionResult> => {
-    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
-    try {
-      if (id.startsWith('fvr-visit-')) {
-        for (const rep of fieldReports) {
-          const matchedStore = rep.stores.find((s) => `fvr-visit-${rep.id}-${s.id}` === id);
-          if (matchedStore) {
-            const nextStores = rep.stores.filter((s) => s.id !== matchedStore.id);
-            const repRef = doc(db, 'fieldReports', rep.id);
-            await updateDoc(repRef, {
-              stores: nextStores,
-              reportedStoreCount: rep.useAutoStoreCount ? nextStores.length : rep.reportedStoreCount,
-              updatedAt: serverTimestamp(),
-            });
-          }
+  const updateVisit = useCallback(
+    async (updated: VisitRecord): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+      const safeId = toSafeFirestoreId(updated.id, 'v');
+      const prevVisitsSnapshot = visits;
+
+      // Optimistic update
+      setVisits((prev) => prev.map((v) => (v.id === updated.id || v.id === safeId ? updated : v)));
+
+      try {
+        const visitRef = doc(db, 'visits', safeId);
+        const existing = await withTimeout(getDoc(visitRef), 8000);
+        const authorUid = existing.exists()
+          ? String(existing.data()?.authorUid || currentUser.id)
+          : currentUser.id;
+        const payload = buildVisitWritePayload(
+          safeId,
+          { ...updated, authorUid },
+          !existing.exists()
+        );
+        if (existing.exists()) {
+          await withTimeout(updateDoc(visitRef, payload), 12000);
+        } else {
+          await withTimeout(setDoc(visitRef, payload), 12000);
         }
         return { ok: true };
+      } catch (error) {
+        setVisits(prevVisitsSnapshot);
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        handleFirestoreError(error, OperationType.UPDATE, `visits/${safeId}`);
       }
-      await deleteDoc(doc(db, 'visits', id));
-      return { ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `visits/${id}`);
-    }
-  };
+    },
+    [currentUser, visits]
+  );
 
-  const clearAllVisits = async (): Promise<ActionResult> => {
+  const deleteVisit = useCallback(
+    async (id: string): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+      const prevVisits = visits;
+      const prevReports = fieldReports;
+
+      // Optimistic removal
+      if (id.startsWith('fvr-visit-')) {
+        setFieldReports((prev) =>
+          prev.map((rep) => {
+            const nextStores = rep.stores.filter((s) => `fvr-visit-${rep.id}-${s.id}` !== id);
+            if (nextStores.length === rep.stores.length) return rep;
+            return {
+              ...rep,
+              stores: nextStores,
+              reportedStoreCount: rep.useAutoStoreCount ? nextStores.length : rep.reportedStoreCount,
+            };
+          })
+        );
+      } else {
+        setVisits((prev) => prev.filter((v) => v.id !== id));
+      }
+
+      try {
+        if (id.startsWith('fvr-visit-')) {
+          const batch = writeBatch(db);
+          let hasUpdates = false;
+          for (const rep of prevReports) {
+            const matchedStore = rep.stores.find((s) => `fvr-visit-${rep.id}-${s.id}` === id);
+            if (matchedStore) {
+              const nextStores = rep.stores.filter((s) => s.id !== matchedStore.id);
+              batch.update(doc(db, 'fieldReports', rep.id), {
+                stores: nextStores,
+                reportedStoreCount: rep.useAutoStoreCount ? nextStores.length : rep.reportedStoreCount,
+                updatedAt: serverTimestamp(),
+              });
+              hasUpdates = true;
+            }
+          }
+          if (hasUpdates) {
+            await withTimeout(batch.commit(), 12000);
+          }
+          return { ok: true };
+        }
+        await withTimeout(deleteDoc(doc(db, 'visits', id)), 10000);
+        return { ok: true };
+      } catch (error) {
+        // Rollback optimistic removal
+        setVisits(prevVisits);
+        setFieldReports(prevReports);
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        handleFirestoreError(error, OperationType.DELETE, `visits/${id}`);
+      }
+    },
+    [currentUser, visits, fieldReports]
+  );
+
+  const clearAllVisits = useCallback(async (): Promise<ActionResult> => {
     if (!currentUser || currentUser.role !== 'super_admin') {
       return { ok: false, error: 'هذه الصلاحية مخصصة لمدير التطبيق فقط' };
     }
     try {
-      const snap = await getDocs(query(collection(db, 'visits'), limit(200)));
+      const snap = await withTimeout(getDocs(query(collection(db, 'visits'), limit(200))), 10000);
       const batch = writeBatch(db);
       for (const d of snap.docs) {
         batch.delete(d.ref);
       }
-      await batch.commit();
+      await withTimeout(batch.commit(), 12000);
       return { ok: true };
     } catch (error) {
+      if (error instanceof RequestTimeoutError) {
+        return { ok: false, error: error.message };
+      }
       handleFirestoreError(error, OperationType.DELETE, 'visits/clear');
     }
-  };
+  }, [currentUser]);
 
-  const saveFieldReport = async (
-    reportData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'>,
-    existingId?: string
-  ): Promise<{ ok: boolean; report?: FieldVisitReport; error?: string }> => {
-    if (!currentUser) {
-      return { ok: false, error: 'يجب تسجيل الدخول لحفظ التقرير' };
-    }
+  const saveFieldReport = useCallback(
+    async (
+      reportData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt' | 'authorId'>,
+      existingId?: string
+    ): Promise<{ ok: boolean; report?: FieldVisitReport; error?: string }> => {
+      if (!currentUser) {
+        return { ok: false, error: 'يجب تسجيل الدخول لحفظ التقرير' };
+      }
 
-    const isUpdate = Boolean(existingId);
-    const id = existingId
-      ? toSafeFirestoreId(existingId, 'fvr')
-      : `fvr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const isUpdate = Boolean(existingId);
+      const id = existingId
+        ? toSafeFirestoreId(existingId, 'fvr')
+        : `fvr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    const nowIso = new Date().toISOString();
-    const localSaved: FieldVisitReport = {
-      ...reportData,
-      id,
-      authorId: currentUser.id,
-      authorName: reportData.authorName || currentUser.name,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
+      return dedupeInFlight(inflightMutationRef.current, `saveReport:${id}`, async () => {
+        const nowIso = new Date().toISOString();
+        const localSaved: FieldVisitReport = {
+          ...reportData,
+          id,
+          authorId: currentUser.id,
+          authorName: reportData.authorName || currentUser.name,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
 
-    if (!firebaseUser) {
-      setFieldReports((prev) => {
-        const exists = prev.some((r) => r.id === id);
-        return exists ? prev.map((r) => (r.id === id ? localSaved : r)) : [localSaved, ...prev];
-      });
-      return { ok: true, report: localSaved };
-    }
-
-    const reportRef = doc(db, 'fieldReports', id);
-    try {
-      let existingAuthorUid = currentUser.id;
-      let existingAuthorId = currentUser.id;
-      let existsInCloud = false;
-
-      if (isUpdate) {
-        const snap = await getDoc(reportRef);
-        if (snap.exists()) {
-          existsInCloud = true;
-          existingAuthorUid = String(snap.data()?.authorUid || currentUser.id);
-          existingAuthorId = String(snap.data()?.authorId || currentUser.id);
+        if (!firebaseUser) {
+          setFieldReports((prev) => {
+            const exists = prev.some((r) => r.id === id);
+            return exists ? prev.map((r) => (r.id === id ? localSaved : r)) : [localSaved, ...prev];
+          });
+          return { ok: true, report: localSaved };
         }
+
+        const prevReports = fieldReports;
+        // Optimistic UI update
+        setFieldReports((prev) => {
+          const exists = prev.some((r) => r.id === id);
+          return exists ? prev.map((r) => (r.id === id ? localSaved : r)) : [localSaved, ...prev];
+        });
+
+        const reportRef = doc(db, 'fieldReports', id);
+        try {
+          let existingAuthorUid = currentUser.id;
+          let existingAuthorId = currentUser.id;
+          let existsInCloud = false;
+
+          if (isUpdate) {
+            const snap = await withTimeout(getDoc(reportRef), 8000);
+            if (snap.exists()) {
+              existsInCloud = true;
+              existingAuthorUid = String(snap.data()?.authorUid || currentUser.id);
+              existingAuthorId = String(snap.data()?.authorId || currentUser.id);
+            }
+          }
+
+          const fullData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt'> = {
+            ...reportData,
+            authorId: isUpdate ? existingAuthorId : currentUser.id,
+            authorName: reportData.authorName || currentUser.name,
+          };
+
+          const payload = buildFieldReportWritePayload(
+            id,
+            fullData,
+            existingAuthorUid,
+            !existsInCloud
+          );
+
+          if (existsInCloud) {
+            await withTimeout(updateDoc(reportRef, payload), 15000);
+          } else {
+            await withTimeout(setDoc(reportRef, payload), 15000);
+          }
+
+          const saved: FieldVisitReport = {
+            ...fullData,
+            id,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          return { ok: true, report: saved };
+        } catch (error) {
+          // Rollback optimistic field report change
+          setFieldReports(prevReports);
+          if (error instanceof RequestTimeoutError) {
+            return { ok: false, error: error.message };
+          }
+          if (isPermissionDeniedError(error)) {
+            return {
+              ok: false,
+              error: 'تعذر حفظ التقرير: ليست لديك صلاحية كافية أو يلزم تحديث قواعد الحماية.',
+            };
+          }
+          handleFirestoreError(
+            error,
+            isUpdate ? OperationType.UPDATE : OperationType.CREATE,
+            `fieldReports/${id}`
+          );
+        }
+      });
+    },
+    [currentUser, firebaseUser, fieldReports]
+  );
+
+  const deleteFieldReport = useCallback(
+    async (id: string): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
+      if (!firebaseUser) {
+        setFieldReports((prev) => prev.filter((r) => r.id !== id));
+        return { ok: true };
       }
+      const safeId = toSafeFirestoreId(id, 'fvr');
+      const prevReports = fieldReports;
 
-      const fullData: Omit<FieldVisitReport, 'id' | 'createdAt' | 'updatedAt'> = {
-        ...reportData,
-        authorId: isUpdate ? existingAuthorId : currentUser.id,
-        authorName: reportData.authorName || currentUser.name,
-      };
-
-      const payload = buildFieldReportWritePayload(
-        id,
-        fullData,
-        existingAuthorUid,
-        !existsInCloud
-      );
-
-      if (existsInCloud) {
-        await updateDoc(reportRef, payload);
-      } else {
-        await setDoc(reportRef, payload);
-      }
-
-      const saved: FieldVisitReport = {
-        ...fullData,
-        id,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      return { ok: true, report: saved };
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        return {
-          ok: false,
-          error: 'تعذر حفظ التقرير: ليست لديك صلاحية كافية أو يلزم تحديث قواعد الحماية.',
-        };
-      }
-      handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `fieldReports/${id}`);
-    }
-  };
-
-  const deleteFieldReport = async (id: string): Promise<ActionResult> => {
-    if (!currentUser) return { ok: false, error: 'يجب تسجيل الدخول أولاً' };
-    if (!firebaseUser) {
-      setFieldReports((prev) => prev.filter((r) => r.id !== id));
-      return { ok: true };
-    }
-    const safeId = toSafeFirestoreId(id, 'fvr');
-    try {
-      await deleteDoc(doc(db, 'fieldReports', safeId));
-      if (id !== safeId) {
-        await deleteDoc(doc(db, 'fieldReports', id)).catch(() => {});
-      }
+      // Optimistic removal
       setFieldReports((prev) => prev.filter((r) => r.id !== id && r.id !== safeId));
-      return { ok: true };
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        return {
-          ok: false,
-          error: 'تعذر حذف التقرير من سجل التقارير المحفوظة لعدم كفاية الصلاحية.',
-        };
-      }
-      handleFirestoreError(error, OperationType.DELETE, `fieldReports/${safeId}`);
-    }
-  };
 
-  const resetFilters = () => {
+      try {
+        await withTimeout(
+          Promise.all([
+            deleteDoc(doc(db, 'fieldReports', safeId)),
+            id !== safeId ? deleteDoc(doc(db, 'fieldReports', id)).catch(() => {}) : Promise.resolve(),
+          ]),
+          10000
+        );
+        return { ok: true };
+      } catch (error) {
+        setFieldReports(prevReports);
+        if (error instanceof RequestTimeoutError) {
+          return { ok: false, error: error.message };
+        }
+        if (isPermissionDeniedError(error)) {
+          return {
+            ok: false,
+            error: 'تعذر حذف التقرير من سجل التقارير المحفوظة لعدم كفاية الصلاحية.',
+          };
+        }
+        handleFirestoreError(error, OperationType.DELETE, `fieldReports/${safeId}`);
+      }
+    },
+    [currentUser, firebaseUser, fieldReports]
+  );
+
+  const resetFilters = useCallback(() => {
     setFilters({
       province:
         currentUser?.role === 'sales_manager' && currentUser.province !== 'all'
@@ -2176,9 +2406,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       category: '',
       searchQuery: '',
     });
-  };
+  }, [currentUser]);
 
-  const resetToDefaultData = async () => {
+  const resetToDefaultData = useCallback(async () => {
     if (!currentUser || currentUser.role !== 'super_admin') return;
     try {
       const uidByStaffId = new Map<string, string>();
@@ -2209,64 +2439,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'resetToDefaultData');
     }
-  };
+  }, [cloudUsers, currentUser]);
 
-  return (
-    <AppContext.Provider
-      value={{
-        isLoadingAuth,
-        isAuthInitialized,
-        isFirestoreMissing,
-        isFirestoreRulesMissing,
-        isCatalogRulesPending,
-        isUserRulesPending,
-        authNotice,
-        clearAuthNotice,
-        refreshAuthStatus,
-        isAuthenticated: Boolean(
-          (firebaseUser ||
-            (typeof window !== 'undefined' &&
-              (new URLSearchParams(window.location.search).get('autostart') === '1' ||
-                new URLSearchParams(window.location.search).get('demo') === '1'))) &&
-            currentUser
-        ),
-        currentUser,
-        login,
-        bootstrapAuth,
-        logout,
-        users: cloudUsers,
-        scopedUsers,
-        addUser,
-        updateUser,
-        deleteUser,
-        categories,
-        addCategory,
-        products,
-        addProduct,
-        updateProduct,
-        deleteProduct,
-        importProducts,
-        visits,
-        scopedVisits,
-        addVisit,
-        updateVisit,
-        deleteVisit,
-        clearAllVisits,
-        fieldReports,
-        scopedFieldReports,
-        saveFieldReport,
-        deleteFieldReport,
-        filters,
-        setFilters,
-        resetFilters,
-        theme,
-        toggleTheme,
-        resetToDefaultData,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const isAuthenticated = Boolean(
+    (firebaseUser ||
+      (typeof window !== 'undefined' &&
+        (new URLSearchParams(window.location.search).get('autostart') === '1' ||
+          new URLSearchParams(window.location.search).get('demo') === '1'))) &&
+      currentUser
   );
+
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      isLoadingAuth,
+      isAuthInitialized,
+      isFirestoreMissing,
+      isFirestoreRulesMissing,
+      isCatalogRulesPending,
+      isUserRulesPending,
+      authNotice,
+      clearAuthNotice,
+      refreshAuthStatus,
+      isAuthenticated,
+      currentUser,
+      login,
+      bootstrapAuth,
+      logout,
+      users: cloudUsers,
+      scopedUsers,
+      addUser,
+      updateUser,
+      deleteUser,
+      categories,
+      addCategory,
+      products,
+      addProduct,
+      updateProduct,
+      deleteProduct,
+      importProducts,
+      visits,
+      scopedVisits,
+      isInitialDataLoaded,
+      visitsLimit,
+      hasMoreVisits,
+      loadMoreVisits,
+      addVisit,
+      updateVisit,
+      deleteVisit,
+      clearAllVisits,
+      fieldReports,
+      scopedFieldReports,
+      saveFieldReport,
+      deleteFieldReport,
+      filters,
+      setFilters,
+      resetFilters,
+      theme,
+      toggleTheme,
+      resetToDefaultData,
+    }),
+    [
+      isLoadingAuth,
+      isAuthInitialized,
+      isFirestoreMissing,
+      isFirestoreRulesMissing,
+      isCatalogRulesPending,
+      isUserRulesPending,
+      authNotice,
+      clearAuthNotice,
+      refreshAuthStatus,
+      isAuthenticated,
+      currentUser,
+      login,
+      bootstrapAuth,
+      logout,
+      cloudUsers,
+      scopedUsers,
+      addUser,
+      updateUser,
+      deleteUser,
+      categories,
+      addCategory,
+      products,
+      addProduct,
+      updateProduct,
+      deleteProduct,
+      importProducts,
+      visits,
+      scopedVisits,
+      isInitialDataLoaded,
+      visitsLimit,
+      hasMoreVisits,
+      loadMoreVisits,
+      addVisit,
+      updateVisit,
+      deleteVisit,
+      clearAllVisits,
+      fieldReports,
+      scopedFieldReports,
+      saveFieldReport,
+      deleteFieldReport,
+      filters,
+      resetFilters,
+      theme,
+      toggleTheme,
+      resetToDefaultData,
+    ]
+  );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 };
 
 export const useApp = () => {

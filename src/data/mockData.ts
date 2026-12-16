@@ -593,12 +593,12 @@ export const INITIAL_FIELD_REPORTS: FieldVisitReport[] = [
     ],
     matrixRows: DEFAULT_MATRIX_ROWS,
     matrixCells: {
-      'row-cat-1:st-dy-3': 'available', // قشطة
-      'row-cat-2:st-dy-3': 'available', // جبن 1
-      'row-cat-3:st-dy-3': 'available', // جبن ويلي
-      'row-cat-4:st-dy-3': 'available', // حليب بطل
-      'row-cat-8:st-dy-3': 'available', // عصير
-      'row-cat-10:st-dy-3': 'available', // دانيت
+      'row-cat-1__st-dy-3': 'available', // قشطة
+      'row-cat-2__st-dy-3': 'available', // جبن 1
+      'row-cat-3__st-dy-3': 'available', // جبن ويلي
+      'row-cat-4__st-dy-3': 'available', // حليب بطل
+      'row-cat-8__st-dy-3': 'available', // عصير
+      'row-cat-10__st-dy-3': 'available', // دانيت
     },
     photos: [],
     createdAt: '2026-12-15T11:00:00Z',

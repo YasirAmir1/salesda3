@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getTodayLocalYYYYMMDD } from '../utils/formatters';
+import { buildPublicAssetUrl } from '../utils/performanceUtils';
 
 export type ActiveTab =
   | 'dashboard'
@@ -27,7 +28,7 @@ interface Props {
   onOpenNewVisit: () => void;
 }
 
-export const Header: React.FC<Props> = ({ activeTab, setActiveTab }) => {
+export const Header: React.FC<Props> = React.memo(({ activeTab, setActiveTab }) => {
   const { currentUser, logout, theme, toggleTheme } = useApp();
 
   if (!currentUser) return null;
@@ -73,8 +74,9 @@ export const Header: React.FC<Props> = ({ activeTab, setActiveTab }) => {
             {/* Zone 1: Brand wordmark with SDA tag */}
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <img
-                src="/assets/aistudio/SDA_d8507cf2.JPG"
+                src={buildPublicAssetUrl('/assets/aistudio/SDA_d8507cf2.JPG')}
                 alt="شعار SDA"
+                decoding="async"
                 className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg object-cover shadow-xs border border-slate-200 dark:border-slate-700 shrink-0"
               />
               <button
@@ -320,5 +322,6 @@ export const Header: React.FC<Props> = ({ activeTab, setActiveTab }) => {
       </nav>
     </>
   );
-};
+});
+Header.displayName = 'Header';
 

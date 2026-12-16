@@ -28,9 +28,9 @@ import {
   prepareBulkPasswordUpdates,
   toggleUserPasswordState,
 } from '../utils/authLogic';
-import { exportSingleVisitToExcel, exportVisitsToExcel } from '../utils/exportHelpers';
 import { formatNumber, formatWeight } from '../utils/formatters';
 import { computeManagerStats } from '../utils/visitLogic';
+import { paginateItems } from '../utils/performanceUtils';
 import { CatalogRulesBanner } from './CatalogRulesBanner';
 
 export const UsersManagement: React.FC = () => {
@@ -47,6 +47,7 @@ export const UsersManagement: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [selectedManagerForVisits, setSelectedManagerForVisits] = useState<User | null>(null);
+  const [visitsModalPage, setVisitsModalPage] = useState(1);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<User | null>(null);
   const [confirmClearVisits, setConfirmClearVisits] = useState(false);
   const [showPasswords, setShowPasswords] = useState(false);
@@ -370,6 +371,11 @@ export const UsersManagement: React.FC = () => {
     return computeManagerStats(selectedManagerForVisits.id, scopedVisits);
   }, [selectedManagerForVisits, scopedVisits]);
 
+  const paginatedManagerVisits = useMemo(
+    () => paginateItems(selectedManagerStats?.visits || [], visitsModalPage, 10),
+    [selectedManagerStats, visitsModalPage]
+  );
+
   const getRoleBadge = (r: UserRole) => {
     if (r === 'super_admin') {
       return {
@@ -633,7 +639,10 @@ export const UsersManagement: React.FC = () => {
                   {u.role === 'sales_manager' && (
                     <button
                       type="button"
-                      onClick={() => setSelectedManagerForVisits(u)}
+                      onClick={() => {
+                        setVisitsModalPage(1);
+                        setSelectedManagerForVisits(u);
+                      }}
                       className="flex-1 min-h-[42px] text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 font-bold text-xs px-3 rounded-xl transition-colors cursor-pointer"
                     >
                       عرض الزيارات
@@ -778,7 +787,10 @@ export const UsersManagement: React.FC = () => {
                         {u.role === 'sales_manager' && (
                           <button
                             type="button"
-                            onClick={() => setSelectedManagerForVisits(u)}
+                            onClick={() => {
+                              setVisitsModalPage(1);
+                              setSelectedManagerForVisits(u);
+                            }}
                             className="text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white font-semibold text-[11px] px-2 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                           >
                             الزيارات
@@ -878,11 +890,11 @@ export const UsersManagement: React.FC = () => {
                 </div>
               </div>
 
-              {selectedManagerStats.visits.length > 0 ? (
+              {paginatedManagerVisits.items.length > 0 ? (
                 <>
                   {/* Mobile cards inside modal */}
                   <div className="md:hidden space-y-2.5 tabular-nums">
-                    {selectedManagerStats.visits.map((v) => (
+                    {paginatedManagerVisits.items.map((v) => (
                       <div key={v.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -903,7 +915,10 @@ export const UsersManagement: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => exportSingleVisitToExcel(v)}
+                          onClick={async () => {
+                            const { exportSingleVisitToExcel } = await import('../utils/exportHelpers');
+                            await exportSingleVisitToExcel(v);
+                          }}
                           className="w-full min-h-[40px] bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <FileSpreadsheet className="w-4 h-4" />
@@ -928,7 +943,7 @@ export const UsersManagement: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {selectedManagerStats.visits.map((v) => (
+                        {paginatedManagerVisits.items.map((v) => (
                           <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                             <td className="py-2.5 px-3 whitespace-nowrap font-bold text-slate-900 dark:text-white tabular-nums">
                               {v.date}
@@ -951,7 +966,10 @@ export const UsersManagement: React.FC = () => {
                             <td className="py-2.5 px-3 text-center">
                               <button
                                 type="button"
-                                onClick={() => exportSingleVisitToExcel(v)}
+                                onClick={async () => {
+                                  const { exportSingleVisitToExcel } = await import('../utils/exportHelpers');
+                                  await exportSingleVisitToExcel(v);
+                                }}
                                 aria-label={`تنزيل إكسل لزيارة ${v.customerName}`}
                                 className="p-1.5 text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-lg transition-colors cursor-pointer"
                               >
@@ -963,6 +981,32 @@ export const UsersManagement: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+
+                  {paginatedManagerVisits.totalPages > 1 && (
+                    <div className="flex items-center justify-between gap-2 pt-2 text-xs">
+                      <span className="font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                        الصفحة {formatNumber(paginatedManagerVisits.currentPage, 0)} من {formatNumber(paginatedManagerVisits.totalPages, 0)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!paginatedManagerVisits.hasPrev}
+                          onClick={() => setVisitsModalPage((p) => Math.max(1, p - 1))}
+                          className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold disabled:opacity-40 cursor-pointer"
+                        >
+                          السابق
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!paginatedManagerVisits.hasNext}
+                          onClick={() => setVisitsModalPage((p) => Math.min(paginatedManagerVisits.totalPages, p + 1))}
+                          className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold disabled:opacity-40 cursor-pointer"
+                        >
+                          التالي
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
@@ -975,12 +1019,13 @@ export const UsersManagement: React.FC = () => {
               {selectedManagerStats.visits.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    exportVisitsToExcel(
+                  onClick={async () => {
+                    const { exportVisitsToExcel } = await import('../utils/exportHelpers');
+                    await exportVisitsToExcel(
                       selectedManagerStats.visits,
                       `زيارات_المدير_${selectedManagerForVisits.name}`
-                    )
-                  }
+                    );
+                  }}
                   className="min-h-[44px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <FileSpreadsheet className="w-4 h-4" />

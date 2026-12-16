@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -19,6 +19,8 @@ import {
 import { useApp } from '../context/AppContext';
 import { CustomerGrade, Province, StoreType } from '../types';
 import { formatNumber, formatWeight } from '../utils/formatters';
+import { useDebounce } from '../hooks/useDebounce';
+import { DashboardSkeleton } from './SkeletonLoaders';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface Props {
@@ -33,9 +35,28 @@ export const Dashboard: React.FC<Props> = () => {
     filters,
     setFilters,
     resetFilters,
+    isInitialDataLoaded,
+    hasMoreVisits,
+    loadMoreVisits,
   } = useApp();
 
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [searchInput, setSearchInput] = useState(filters.searchQuery);
+  const debouncedSearchInput = useDebounce(searchInput, 220);
+
+  useEffect(() => {
+    setFilters((prev) =>
+      prev.searchQuery === debouncedSearchInput
+        ? prev
+        : { ...prev, searchQuery: debouncedSearchInput }
+    );
+  }, [debouncedSearchInput, setFilters]);
+
+  useEffect(() => {
+    if (filters.searchQuery === '' && searchInput !== '') {
+      setSearchInput('');
+    }
+  }, [filters.searchQuery]);
 
   const canViewAllProvinces =
     currentUser?.role === 'super_admin' || currentUser?.role === 'sda_manager';
@@ -303,6 +324,10 @@ export const Dashboard: React.FC<Props> = () => {
 
   if (!currentUser) return null;
 
+  if (!isInitialDataLoaded && scopedVisits.length === 0) {
+    return <DashboardSkeleton />;
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Executive Header + Integrated Filter Bar */}
@@ -462,10 +487,8 @@ export const Dashboard: React.FC<Props> = () => {
               <Search className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                value={filters.searchQuery}
-                onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))
-                }
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="اسم المحل، المسؤول، المدير..."
                 className="w-full min-h-[44px] sm:min-h-[38px] pr-8 pl-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 outline-none focus:border-indigo-600"
               />
@@ -950,6 +973,18 @@ export const Dashboard: React.FC<Props> = () => {
             })}
           </div>
         </section>
+      )}
+
+      {hasMoreVisits && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={loadMoreVisits}
+            className="min-h-[42px] px-5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-black text-indigo-700 dark:text-indigo-300 shadow-2xs cursor-pointer transition-colors"
+          >
+            تحميل زيارات أقدم ({formatNumber(scopedVisits.length, 0)} معروضة حالياً)
+          </button>
+        </div>
       )}
 
       {/* Mobile App (PWA) Installation Button at the bottom of Dashboard */}

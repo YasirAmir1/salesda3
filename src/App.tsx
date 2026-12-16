@@ -1,14 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { ActiveTab, Header } from './components/Header';
-import { Dashboard } from './components/Dashboard';
-import { VisitLogger } from './components/VisitLogger';
-import { ProductCatalog } from './components/ProductCatalog';
-import { UsersManagement } from './components/UsersManagement';
 import { LoginPage } from './components/LoginPage';
-import { FieldVisitReportPage } from './components/FieldVisitReportPage';
 import { AppProvider, useApp } from './context/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CatalogRulesBanner } from './components/CatalogRulesBanner';
+import { DashboardSkeleton, ViewTabSkeleton } from './components/SkeletonLoaders';
+import { buildPublicAssetUrl } from './utils/performanceUtils';
+
+const Dashboard = lazy(() =>
+  import('./components/Dashboard').then((m) => ({ default: m.Dashboard }))
+);
+const VisitLogger = lazy(() =>
+  import('./components/VisitLogger').then((m) => ({ default: m.VisitLogger }))
+);
+const FieldVisitReportPage = lazy(() =>
+  import('./components/FieldVisitReportPage').then((m) => ({ default: m.FieldVisitReportPage }))
+);
+const ProductCatalog = lazy(() =>
+  import('./components/ProductCatalog').then((m) => ({ default: m.ProductCatalog }))
+);
+const UsersManagement = lazy(() =>
+  import('./components/UsersManagement').then((m) => ({ default: m.UsersManagement }))
+);
+
+const LOGO_URL = buildPublicAssetUrl('/assets/aistudio/SDA_d8507cf2.JPG');
 
 const MainAppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
@@ -47,15 +62,22 @@ const MainAppContent: React.FC = () => {
   if (isLoadingAuth) {
     return (
       <div
-        className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 gap-3 transition-colors"
+        className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 transition-colors"
         dir="rtl"
       >
-        <img
-          src="/assets/aistudio/SDA_d8507cf2.JPG"
-          alt="شعار SDA"
-          className="w-12 h-12 rounded-xl object-cover shadow-sm animate-pulse border border-slate-200 dark:border-slate-700"
-        />
-        <div className="text-sm font-bold text-slate-600 dark:text-slate-300">جاري التحقق من حالة الحساب والاتصال السحابي...</div>
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <img
+              src={LOGO_URL}
+              alt="شعار SDA"
+              className="w-11 h-11 rounded-xl object-cover shadow-sm animate-pulse border border-slate-200 dark:border-slate-700"
+            />
+            <div className="text-sm font-bold text-slate-600 dark:text-slate-300">
+              جاري التحقق من حالة الحساب والاتصال السحابي...
+            </div>
+          </div>
+          <DashboardSkeleton />
+        </div>
       </div>
     );
   }
@@ -63,6 +85,9 @@ const MainAppContent: React.FC = () => {
   if (!isAuthenticated || !currentUser) {
     return <LoginPage />;
   }
+
+  const fallbackVariant =
+    activeTab === 'dashboard' ? 'dashboard' : activeTab === 'products' ? 'catalog' : 'form';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans overflow-x-clip transition-colors" dir="rtl">
@@ -77,19 +102,21 @@ const MainAppContent: React.FC = () => {
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 pb-24 sm:pb-6">
         {currentUser.role === 'super_admin' && isCatalogRulesPending && <CatalogRulesBanner />}
 
-        {activeTab === 'dashboard' && (
-          <Dashboard onOpenNewVisit={() => setActiveTab('log_visit')} />
-        )}
+        <Suspense fallback={<ViewTabSkeleton variant={fallbackVariant} />}>
+          {activeTab === 'dashboard' && (
+            <Dashboard onOpenNewVisit={() => setActiveTab('log_visit')} />
+          )}
 
-        {activeTab === 'log_visit' && (
-          <VisitLogger onVisitSaved={() => setActiveTab('dashboard')} />
-        )}
+          {activeTab === 'log_visit' && (
+            <VisitLogger onVisitSaved={() => setActiveTab('dashboard')} />
+          )}
 
-        {activeTab === 'field_visit_report' && <FieldVisitReportPage />}
+          {activeTab === 'field_visit_report' && <FieldVisitReportPage />}
 
-        {activeTab === 'products' && <ProductCatalog />}
+          {activeTab === 'products' && <ProductCatalog />}
 
-        {activeTab === 'users' && <UsersManagement />}
+          {activeTab === 'users' && <UsersManagement />}
+        </Suspense>
       </main>
 
       {/* Footer */}

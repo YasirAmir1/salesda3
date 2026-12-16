@@ -1,5 +1,6 @@
 import { domToCanvas } from 'modern-screenshot';
 import { jsPDF } from 'jspdf';
+import { withTimeout } from './performanceUtils';
 
 export interface PdfExportOptions {
   filename: string;
@@ -87,10 +88,67 @@ async function appendElementPagesToPdf(
   const captureScale = 2;
   const avoidBreakBands = measureAvoidBreakBands(target, captureScale);
 
-  const canvas = await domToCanvas(target, {
-    scale: captureScale,
-    backgroundColor: '#ffffff',
-  });
+  const canvas = await withTimeout(
+    domToCanvas(target, {
+      scale: captureScale,
+      backgroundColor: '#ffffff',
+      onCloneNode: (cloned) => {
+        if (!(cloned instanceof HTMLElement)) return;
+
+        // Let the cloned page container expand naturally in height without clipping
+        cloned.style.height = 'auto';
+        cloned.style.blockSize = 'auto';
+        cloned.style.maxHeight = 'none';
+        cloned.style.overflow = 'visible';
+
+        // Clear frozen pixel heights copied by modern-screenshot across ALL text/layout elements
+        // (preserving explicit photo boxes, images, and SVGs) so wrapped Arabic lines never overlap
+        cloned.querySelectorAll<HTMLElement>('*').forEach((el) => {
+          if (el instanceof SVGElement) return;
+          const isPhotoOrImg =
+            el instanceof HTMLImageElement || el.dataset.pdfKeepHeight === 'true';
+          if (!isPhotoOrImg) {
+            el.style.height = 'auto';
+            el.style.blockSize = 'auto';
+            el.style.maxHeight = 'none';
+            el.style.overflow = 'visible';
+          }
+        });
+
+        const autoSizeNodes = cloned.querySelectorAll<HTMLElement>(
+          '[data-pdf-auto-size="true"], table, thead, tbody, tr'
+        );
+        autoSizeNodes.forEach((node) => {
+          if (node.dataset.pdfAutoSize === 'true') {
+            node.style.gridTemplateRows = 'auto';
+          }
+        });
+
+        // Clear frozen pixel widths on inline text elements so labels/values never wrap arbitrarily
+        cloned
+          .querySelectorAll<HTMLElement>(
+            'span, strong, b, small, p, li, h1, h2, h3, label, .whitespace-nowrap'
+          )
+          .forEach((el) => {
+            if (el.dataset.pdfKeepHeight === 'true') return;
+            el.style.width = 'auto';
+            el.style.inlineSize = 'auto';
+          });
+
+        const metaCards = cloned.querySelectorAll<HTMLElement>('[data-pdf-meta-card="true"]');
+        metaCards.forEach((card) => {
+          card.style.width = 'auto';
+          card.style.inlineSize = 'auto';
+          card.querySelectorAll<HTMLElement>('div, span, strong').forEach((child) => {
+            child.style.width = 'auto';
+            child.style.inlineSize = 'auto';
+          });
+        });
+      },
+    }),
+    25000,
+    'انتهت مهلة تجهيز ملف PDF، يرجى المحاولة مرة أخرى'
+  );
 
   if (!canvas || canvas.width === 0 || canvas.height === 0) {
     return isFirstDocumentPage;
@@ -98,16 +156,17 @@ async function appendElementPagesToPdf(
 
   const pageWidthMm = orientation === 'landscape' ? 297 : 210;
   const pageHeightMm = orientation === 'landscape' ? 210 : 297;
-  const marginMm = 8;
+  const marginMm = 4;
   const usableWidthMm = pageWidthMm - marginMm * 2;
   const usableHeightMm = pageHeightMm - marginMm * 2;
 
   const naturalHeightAtUsableWidthMm = (canvas.height * usableWidthMm) / canvas.width;
 
-  // If the report fits on one page (or fitSinglePage is requested and it fits cleanly within ~1.65x)
+  // Keep left/right margins tight: only shrink proportionally up to ~12% when fitting single page;
+  // taller reports paginate cleanly across full-width A4 pages without squeezing side margins.
   if (
     naturalHeightAtUsableWidthMm <= usableHeightMm ||
-    (fitSinglePage && naturalHeightAtUsableWidthMm <= usableHeightMm * 1.65)
+    (fitSinglePage && naturalHeightAtUsableWidthMm <= usableHeightMm * 1.14)
   ) {
     if (!isFirstDocumentPage) {
       pdf.addPage('a4', orientation);

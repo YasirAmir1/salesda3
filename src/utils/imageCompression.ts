@@ -1,3 +1,5 @@
+import { encodeCanvasOptimizedDataUrl } from './performanceUtils';
+
 export interface CompressImageOptions {
   maxWidth?: number;
   maxHeight?: number;
@@ -5,7 +7,7 @@ export interface CompressImageOptions {
 }
 
 /**
- * Resize and compress a user-selected or camera-captured image file into a JPEG data URL.
+ * Resize and compress a user-selected or camera-captured image file into WebP (or JPEG fallback) data URL.
  */
 export async function resizeImageFileToDataUrl(
   file: File,
@@ -39,7 +41,7 @@ export async function resizeImageFileToDataUrl(
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        resolve(encodeCanvasOptimizedDataUrl(canvas, quality));
       };
       img.src = String(reader.result || '');
     };

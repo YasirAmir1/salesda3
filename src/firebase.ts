@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { getAuth, inMemoryPersistence, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 export {
   isValidUsernameFormat,
   normalizeUsernameHandle,
@@ -29,6 +30,7 @@ export const db =
     ? getFirestore(app)
     : getFirestore(app, FIREBASE_DATABASE_ID);
 export const auth = getAuth(app);
+export const storage = getStorage(app);
 
 // Secondary auth instance isolated in memory so Admin creating/updating manager passwords
 // never interrupts the Admin's active Firebase session.

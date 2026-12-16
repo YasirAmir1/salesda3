@@ -8,8 +8,9 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { buildPublicAssetUrl } from '../utils/performanceUtils';
 
-export const PWAInstallButton: React.FC = () => {
+export const PWAInstallButton: React.FC = React.memo(() => {
   const { isInstalled, isIOS, actionMode, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [isPrompting, setIsPrompting] = useState(false);
@@ -44,8 +45,10 @@ export const PWAInstallButton: React.FC = () => {
       >
         <div className="flex items-center gap-3 min-w-0">
           <img
-            src="/pwa-192x192.png"
+            src={buildPublicAssetUrl('/pwa-192x192.png')}
             alt="أيقونة تطبيق متابعة SDA"
+            loading="lazy"
+            decoding="async"
             className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
           />
           <div className="min-w-0 space-y-0.5">
@@ -91,8 +94,10 @@ export const PWAInstallButton: React.FC = () => {
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/pwa-192x192.png"
+                  src={buildPublicAssetUrl('/pwa-192x192.png')}
                   alt="شعار متابعة SDA"
+                  loading="lazy"
+                  decoding="async"
                   className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                 />
                 <div>
@@ -194,4 +199,5 @@ export const PWAInstallButton: React.FC = () => {
       )}
     </>
   );
-};
+});
+PWAInstallButton.displayName = 'PWAInstallButton';

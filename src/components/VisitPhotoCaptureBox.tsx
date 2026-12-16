@@ -50,7 +50,7 @@ const ACCENT_MAP = {
   },
 } as const;
 
-export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
+export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = React.memo(({
   title,
   subtitle,
   photos,
@@ -82,15 +82,17 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
     setUploadError(null);
     setIsProcessing(true);
     try {
-      const added: VisitPhoto[] = [];
-      for (const file of files.slice(0, remainingSlots)) {
-        const dataUrl = await resizeImageFileToDataUrl(file);
-        added.push({
-          id: `vph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
-          dataUrl,
-          caption: defaultCaption,
-        });
-      }
+      const selectedFiles = files.slice(0, remainingSlots);
+      const added = await Promise.all(
+        selectedFiles.map(async (file, idx) => {
+          const dataUrl = await resizeImageFileToDataUrl(file);
+          return {
+            id: `vph-${Date.now()}-${idx}-${Math.floor(Math.random() * 9000 + 1000)}`,
+            dataUrl,
+            caption: defaultCaption,
+          };
+        })
+      );
       onChange([...photos, ...added]);
     } catch (err) {
       setUploadError(
@@ -206,6 +208,8 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
                 <img
                   src={photo.dataUrl}
                   alt={photo.caption || `${title} ${idx + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
                 <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-bold tabular-nums">
@@ -266,4 +270,5 @@ export const VisitPhotoCaptureBox: React.FC<VisitPhotoCaptureBoxProps> = ({
       )}
     </div>
   );
-};
+});
+VisitPhotoCaptureBox.displayName = 'VisitPhotoCaptureBox';

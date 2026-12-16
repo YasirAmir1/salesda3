@@ -40,7 +40,6 @@ import {
 import { formatNumber } from '../utils/formatters';
 import { formatAutoSaveTime } from '../utils/autoSaveStorage';
 import { PrintableFieldVisitReport } from './PrintableFieldVisitReport';
-import { exportElementToA4Pdf } from '../utils/pdfExport';
 
 const STORE_TYPES: StoreType[] = ['جملة', 'مفرد', 'مول'];
 
@@ -201,14 +200,17 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
         }
       } else {
         const remaining = Math.max(0, 5 - nextPhotos.length);
-        for (const file of selected.slice(0, remaining)) {
-          const dataUrl = await resizeImageFileToDataUrl(file);
-          nextPhotos.push({
-            id: `sph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
-            dataUrl,
-            caption: '',
-          });
-        }
+        const batch = await Promise.all(
+          selected.slice(0, remaining).map(async (file, idx) => {
+            const dataUrl = await resizeImageFileToDataUrl(file);
+            return {
+              id: `sph-${Date.now()}-${idx}-${Math.floor(Math.random() * 9000 + 1000)}`,
+              dataUrl,
+              caption: '',
+            };
+          })
+        );
+        nextPhotos.push(...batch);
       }
       onUpdateStore(store.id, { photos: nextPhotos.slice(0, 5) });
       setPhotoSourceModalSlot(null);
@@ -1534,6 +1536,8 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
                     <img
                       src={photo.dataUrl}
                       alt={photo.caption || `صورة ${slotIdx + 1} - ${store.storeName}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <button
@@ -1719,6 +1723,7 @@ export const FieldVisitStoreEditor: React.FC<Props> = ({
                     setPdfError(null);
                     setIsExportingPdf(true);
                     try {
+                      const { exportElementToA4Pdf } = await import('../utils/pdfExport');
                       await exportElementToA4Pdf(storePreviewRef.current, {
                         filename: `تقرير_محل_${store.storeName.replace(/\s+/g, '_')}_${store.visitDate || reportDate}.pdf`,
                         orientation: 'portrait',

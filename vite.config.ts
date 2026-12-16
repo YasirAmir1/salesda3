@@ -55,7 +55,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,JPG,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,JPG,webp,woff,woff2}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -114,6 +114,24 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+      },
+    },
+    build: {
+      chunkSizeWarningLimit: 700,
+      rolldownOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('firebase')) return 'firebase-vendor';
+            if (id.includes('xlsx') || id.includes('jszip')) return 'xlsx-vendor';
+            if (id.includes('jspdf') || id.includes('modern-screenshot')) return 'pdf-vendor';
+            if (id.includes('lucide-react')) return 'icons-vendor';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('scheduler')) {
+              return 'react-vendor';
+            }
+            return 'vendor';
+          },
+        },
       },
     },
     server: {

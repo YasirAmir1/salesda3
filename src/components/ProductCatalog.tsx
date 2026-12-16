@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   Package,
@@ -11,11 +13,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { finalizeA4WorkbookBytes } from '../utils/excelSheetBuilders';
 import { formatNumber } from '../utils/formatters';
+import { useDebounce } from '../hooks/useDebounce';
+import { computeVirtualWindow, paginateItems } from '../utils/performanceUtils';
 
 interface ParsedExcelItem {
   category: string;
@@ -39,6 +41,11 @@ export const ProductCatalog: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebounce(searchQuery, 200);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const [tableScrollTop, setTableScrollTop] = useState(0);
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
   const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
   const [isImportExcelModalOpen, setIsImportExcelModalOpen] = useState(false);
@@ -134,7 +141,8 @@ export const ProductCatalog: React.FC = () => {
   };
 
   // Download official Excel template matching user's image exactly (NO PRICES)
-  const downloadExcelTemplate = () => {
+  const downloadExcelTemplate = async () => {
+    const XLSX = await import('xlsx');
     const templateData = [
       {
         'صنف المنتج': 'قشطة',
@@ -189,8 +197,9 @@ export const ProductCatalog: React.FC = () => {
     setImportStatusMessage(null);
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import('xlsx');
         const bstr = evt.target?.result;
         const wb = XLSX.read(bstr, { type: 'binary' });
         const wsname = wb.SheetNames[0];
@@ -289,6 +298,10 @@ export const ProductCatalog: React.FC = () => {
 
   // Export current catalog to Excel (A4)
   const handleExportCatalog = async () => {
+    const [XLSX, { finalizeA4WorkbookBytes }] = await Promise.all([
+      import('xlsx'),
+      import('../utils/excelSheetBuilders'),
+    ]);
     const exportData = products.map((p, idx) => ({
       'ت': idx + 1,
       'صنف المنتج': p.category,
@@ -318,16 +331,69 @@ export const ProductCatalog: React.FC = () => {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  // Filtered products list
-  const filteredProducts = products.filter((p) => {
-    const matchesCat = selectedCategory === 'all' || p.category === selectedCategory;
-    const matchesQuery =
-      !searchQuery ||
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.code && p.code.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      p.category.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesQuery;
-  });
+  useEffect(() => {
+    setCurrentPage(1);
+    setTableScrollTop(0);
+    if (tableContainerRef.current) {
+      tableContainerRef.current.scrollTop = 0;
+    }
+  }, [selectedCategory, debouncedSearchQuery, pageSize]);
+
+  const categoryCountsMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      map.set(p.category, (map.get(p.category) || 0) + 1);
+    }
+    return map;
+  }, [products]);
+
+  // Filtered products list (debounced & memoized)
+  const filteredProducts = useMemo(() => {
+    const q = debouncedSearchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      const matchesCat = selectedCategory === 'all' || p.category === selectedCategory;
+      if (!matchesCat) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.code && p.code.toLowerCase().includes(q)) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [products, selectedCategory, debouncedSearchQuery]);
+
+  const paginated = useMemo(
+    () => paginateItems(filteredProducts, currentPage, pageSize),
+    [filteredProducts, currentPage, pageSize]
+  );
+
+  const shouldVirtualizeTable = paginated.items.length > 40;
+  const virtualWindow = useMemo(() => {
+    if (!shouldVirtualizeTable) {
+      return {
+        startIndex: 0,
+        endIndex: paginated.items.length,
+        paddingTop: 0,
+        paddingBottom: 0,
+        totalHeight: paginated.items.length * 46,
+      };
+    }
+    return computeVirtualWindow({
+      totalItems: paginated.items.length,
+      itemHeight: 46,
+      containerHeight: 560,
+      scrollTop: tableScrollTop,
+      overscan: 6,
+    });
+  }, [shouldVirtualizeTable, paginated.items.length, tableScrollTop]);
+
+  const visibleTableRows = useMemo(
+    () =>
+      shouldVirtualizeTable
+        ? paginated.items.slice(virtualWindow.startIndex, virtualWindow.endIndex)
+        : paginated.items,
+    [shouldVirtualizeTable, paginated.items, virtualWindow.startIndex, virtualWindow.endIndex]
+  );
 
   if (!currentUser) return null;
 
@@ -426,7 +492,7 @@ export const ProductCatalog: React.FC = () => {
             كافة الأصناف ({formatNumber(products.length, 0)})
           </button>
           {categories.map((cat) => {
-            const count = products.filter((p) => p.category === cat).length;
+            const count = categoryCountsMap.get(cat) || 0;
             return (
               <button
                 key={cat}
@@ -458,14 +524,31 @@ export const ProductCatalog: React.FC = () => {
             />
           </div>
 
-          <div className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-            عرض {formatNumber(filteredProducts.length, 0)} من أصل {formatNumber(products.length, 0)} منتج
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-bold">
+              <span>عرض:</span>
+              <select
+                aria-label="عدد الأصناف في الصفحة"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="min-h-[34px] px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-900 dark:text-slate-100 outline-none cursor-pointer"
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={0}>الكل</option>
+              </select>
+            </label>
+            <div className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+              عرض {formatNumber(paginated.totalItems === 0 ? 0 : paginated.startIndex + 1, 0)}–
+              {formatNumber(paginated.endIndex, 0)} من أصل {formatNumber(filteredProducts.length, 0)} منتج
+            </div>
           </div>
         </div>
 
         {/* Mobile Cards */}
         <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
-          {filteredProducts.map((p) => (
+          {paginated.items.map((p) => (
             <div key={p.id} className="p-3.5 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -513,10 +596,20 @@ export const ProductCatalog: React.FC = () => {
           ))}
         </div>
 
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
+        {/* Desktop Table (supports virtualization for large pages / full list) */}
+        <div
+          ref={tableContainerRef}
+          onScroll={
+            shouldVirtualizeTable
+              ? (e) => setTableScrollTop(e.currentTarget.scrollTop)
+              : undefined
+          }
+          className={`hidden md:block overflow-x-auto ${
+            shouldVirtualizeTable ? 'max-h-[580px] overflow-y-auto' : ''
+          }`}
+        >
           <table className="w-full text-right text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
               <tr>
                 <th className="py-3 px-3.5 font-bold">صنف المنتج</th>
                 <th className="py-3 px-3.5 font-bold">كود المنتج</th>
@@ -529,7 +622,15 @@ export const ProductCatalog: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredProducts.map((p) => (
+              {shouldVirtualizeTable && virtualWindow.paddingTop > 0 && (
+                <tr aria-hidden="true">
+                  <td
+                    colSpan={currentUser.role === 'super_admin' ? 6 : 5}
+                    style={{ height: `${virtualWindow.paddingTop}px`, padding: 0 }}
+                  />
+                </tr>
+              )}
+              {visibleTableRows.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                   <td className="py-3 px-3.5">
                     <span className="font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
@@ -570,9 +671,46 @@ export const ProductCatalog: React.FC = () => {
                   )}
                 </tr>
               ))}
+              {shouldVirtualizeTable && virtualWindow.paddingBottom > 0 && (
+                <tr aria-hidden="true">
+                  <td
+                    colSpan={currentUser.role === 'super_admin' ? 6 : 5}
+                    style={{ height: `${virtualWindow.paddingBottom}px`, padding: 0 }}
+                  />
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {paginated.totalPages > 1 && (
+          <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+              الصفحة {formatNumber(paginated.currentPage, 0)} من {formatNumber(paginated.totalPages, 0)}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!paginated.hasPrev}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>السابق</span>
+              </button>
+              <button
+                type="button"
+                disabled={!paginated.hasNext}
+                onClick={() => setCurrentPage((p) => Math.min(paginated.totalPages, p + 1))}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Add / Edit Product Modal (NO PRICE) */}

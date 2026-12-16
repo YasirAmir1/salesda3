@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Copy, ExternalLink, X } from 'lucide-react';
 import firestoreRulesText from '../../firestore.rules?raw';
 import { FIREBASE_PROJECT_ID, FIRESTORE_CONSOLE_URL } from '../firebase';
 
-export const CatalogRulesBanner: React.FC<{ mode?: 'catalog' | 'users' }> = ({
+export const CatalogRulesBanner: React.FC<{ mode?: 'catalog' | 'users' }> = React.memo(({
   mode = 'catalog',
 }) => {
   const [dismissed, setDismissed] = useState(false);
@@ -112,4 +112,5 @@ export const CatalogRulesBanner: React.FC<{ mode?: 'catalog' | 'users' }> = ({
       )}
     </div>
   );
-};
+});
+CatalogRulesBanner.displayName = 'CatalogRulesBanner';

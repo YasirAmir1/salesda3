@@ -23,6 +23,7 @@ import {
 } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { INITIAL_USERS } from '../data/mockData';
+import { buildPublicAssetUrl } from '../utils/performanceUtils';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -159,8 +160,9 @@ export const LoginPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
-                  src="/assets/aistudio/SDA_d8507cf2.JPG"
+                  src={buildPublicAssetUrl('/assets/aistudio/SDA_d8507cf2.JPG')}
                   alt="شعار SDA"
+                  decoding="async"
                   className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl object-cover border border-white/30 shadow-sm shrink-0"
                 />
                 <div className="min-w-0">
