@@ -14,13 +14,12 @@
     "allowSyntheticDefaultImports": true,
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "moduleResolution": "node",
+    "jsx": "react-jsx",
     "outDir": "./dist/",
     "rootDir": "./src/",
-    "sourceMap": true,
-    "baseUrl": "./src",
-    "paths": {
-      "@/*": ["./*"]
-    }
+    "sourceMap": true
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "*.test.ts", "*.test.tsx"]
