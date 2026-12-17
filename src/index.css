@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom RTL support */
+html[dir="rtl"] {
+  direction: rtl;
+  unicode-bidi: bidi-override;
+}
