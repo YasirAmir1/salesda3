@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export const PosPage: React.FC = () => {
+export default function PosPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [cart, setCart] = useState<Array<{ product: any; quantity: number }>>([])

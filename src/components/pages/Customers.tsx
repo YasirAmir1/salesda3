@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export const CustomersPage: React.FC = () => {
+export default function CustomersPage() {
   const [searchTerm, setSearchTerm] = useState('')
 
   const customers = [

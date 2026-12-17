@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export const ReportsPage: React.FC = () => {
+export default function ReportsPage() {
   const [reportType, setReportType] = useState('sales')
   const [dateRange, setDateRange] = useState('today')
 

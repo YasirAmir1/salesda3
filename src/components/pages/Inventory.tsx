@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export const InventoryPage: React.FC = () => {
+export default function InventoryPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [showAddModal, setShowAddModal] = useState(false)

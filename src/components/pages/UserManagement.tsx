@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export const UserManagementPage: React.FC = () => {
+export default function UserManagementPage() {
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({})
 
   const users = [

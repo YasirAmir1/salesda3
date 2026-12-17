@@ -1,0 +1,6 @@
+{
+  "name": "نظام إدارة الزيارات والجرد الميداني SDA - تكريت، الأنبار، ديالى",
+  "description": "منظومة متقدمة لتسجيل زيارات الزبائن وجرد الأصناف والأوزان في تكريت والأنبار وديالى مع تقارير المحلات بصيغتي Excel و PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

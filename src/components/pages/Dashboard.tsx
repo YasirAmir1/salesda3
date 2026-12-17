@@ -1,6 +1,6 @@
 import React from 'react'
 
-export const DashboardPage: React.FC = () => {
+export default function DashboardPage() {
   const stats = [
     { label: 'إجمالي المبيعات اليوم', value: '0 د.ع', icon: '💰', color: 'teal' },
     { label: 'الطلبات المكتملة', value: '0', icon: '✅', color: 'emerald' },
